@@ -225,38 +225,38 @@
             <tr>
               <td><strong>N=6 Pilot Matrix</strong></td>
               <td><code>#pilot-readiness</code></td>
-              <td><code>GET /api/pilot/tracker</code></td>
+              <td><code>GET /api/pilot/readiness</code> (alias <code>/api/pilot/status</code>)</td>
               <td>Tracks the 6 pilot slots, synthetic dry-run flags, QC limits, and external tool audits</td>
             </tr>
             <tr>
-              <td><strong>Safe MRI Upload Zones</strong></td>
-              <td><code>#upload</code></td>
-              <td><code>POST /api/intake/...</code></td>
-              <td>Three distinct upload dropboxes: Complete ZIP, NIfTI/JSON files, and Radiology OCR</td>
+              <td><strong>Safe MRI Intake API</strong></td>
+              <td>Backend intake service</td>
+              <td><code>POST /api/intake/sessions</code></td>
+              <td>Backend-enforced BIDS/DICOM/report staging outside the repository tree</td>
             </tr>
             <tr>
               <td><strong>Pipeline Runner &amp; Monitor</strong></td>
-              <td><code>#runs</code></td>
-              <td><code>POST /api/runs</code></td>
-              <td>Configuration inputs (subjects, volumes, seed, atlas) and continuous stage progress</td>
+              <td><code>#btnRunPipeline</code></td>
+              <td><code>POST /api/runs</code> / <code>GET /api/runs/{cohort_id}/process</code></td>
+              <td>Launches real synthetic runner process and polls backend cohort progress</td>
             </tr>
             <tr>
               <td><strong>Quality Control Studio</strong></td>
-              <td><code>#quality</code></td>
-              <td><code>GET /api/artifacts/...</code></td>
-              <td>Orthographic slice viewer for Defacing, Skull-stripping, Coregistration, and SyN</td>
+              <td><code>#defacingStatusBadge</code></td>
+              <td><code>GET /api/pipeline/verification</code></td>
+              <td>Reports synthetic phantom validation state and host defacing tool availability</td>
             </tr>
             <tr>
               <td><strong>CC200 Connectivity Heatmap</strong></td>
-              <td><code>#connectivity</code></td>
-              <td><code>GET /api/timeseries/...</code></td>
-              <td>Interactive $200 \times 200$ canvas heatmap, cell hover readouts, and BOLD time-series graph</td>
+              <td><code>#heatmapCanvas</code></td>
+              <td><code>GET /api/runs/{cohort_id}/subjects/{subject_id}/connectivity</code></td>
+              <td>Displays synthetic demonstration placeholder until live run artifacts are selected</td>
             </tr>
             <tr>
               <td><strong>Frozen Classifier Panel</strong></td>
-              <td><code>.model-panel</code></td>
-              <td><code>POST /api/inference</code></td>
-              <td>Displays Random Forest research probability scores without allowing model retraining</td>
+              <td><code>#classifierAvailabilityText</code></td>
+              <td>No live <code>/api/inference</code> endpoint</td>
+              <td>Displays explicit unavailability notice rather than client-side simulated probabilities</td>
             </tr>
           </tbody>
         </table>
@@ -894,43 +894,64 @@
               <td><code>GET</code></td>
               <td><code>/api/health</code></td>
               <td>None</td>
-              <td><code>{"status": "READY", "stages": 23, "pid": 1234}</code></td>
-              <td>Unauthenticated heartbeat</td>
+              <td><code>{"application": "...", "status": "READY", "execution_policy": "STRICTLY_SYNTHETIC_ONLY", "real_data_authorized": false, "authorization_state": "NOT_AUTHORIZED", "pending_authorization_items": 23, "pipeline_stages_total": 23, "output_root": "outputs/dashboard_cohorts", "model_dir_available": false}</code></td>
+              <td>Loopback read-only heartbeat</td>
             </tr>
             <tr>
               <td><code>GET</code></td>
               <td><code>/api/authorization</code></td>
               <td>None</td>
-              <td><code>{"overall_state": "NOT_AUTHORIZED", "pending_count": 23}</code></td>
-              <td>Never leaks HMAC private keys</td>
+              <td><code>{"execution_policy": "STRICTLY_SYNTHETIC_ONLY", "authorization_status": "NOT_AUTHORIZED", "real_data_authorized": false, "badge": "REAL DATA PROCESSING LOCKED", "pending_items_count": 23, "total_items_count": 23, "blockers": [...], "evidence_readiness": {...}}</code></td>
+              <td>Never leaks HMAC keys or signatures</td>
             </tr>
             <tr>
               <td><code>GET</code></td>
-              <td><code>/api/pilot/tracker</code></td>
+              <td><code>/api/authorization/readiness</code></td>
               <td>None</td>
-              <td><code>{"slots": 6, "dry_run": true, "slots_table": [...]}</code></td>
-              <td>Read-only $N=6$ tracker</td>
+              <td><code>{"overall_authorization_state": "NOT_AUTHORIZED", "readiness_state": "PENDING_EVIDENCE", "real_data_authorized": false, "readiness_permits_execution": false, "iec_evidence_status": "PENDING", "dataset_dua_status": "PENDING"}</code></td>
+              <td>Evidence readiness never unlocks execution</td>
+            </tr>
+            <tr>
+              <td><code>GET</code></td>
+              <td><code>/api/pilot/readiness</code><br>(alias <code>/api/pilot/status</code>)</td>
+              <td>None</td>
+              <td><code>{"pilot_scope_limit": 6, "pilot_slots_count": 6, "execution_policy": "STRICTLY_SYNTHETIC_ONLY", "real_data_authorized": false, "authorization_status": "NOT_AUTHORIZED", "persistent_warning": "REAL-DATA PILOT BLOCKED — INSTITUTIONAL AUTHORIZATION NOT GRANTED", "qc_threshold_status": "...", "slots": [...]}</code></td>
+              <td>Read-only N=6 feasibility tracker</td>
+            </tr>
+            <tr>
+              <td><code>GET</code></td>
+              <td><code>/api/pipeline/verification</code></td>
+              <td>None</td>
+              <td><code>{"status": "VERIFIED", "badge": "SYNTHETIC PIPELINE VERIFIED", "stages_total": 23, "stages_verified": 23, "safety_gate": {...}, "slice_timing": {...}, "susceptibility_distortion": {...}, "defacing": {...}}</code></td>
+              <td>Synthetic phantom verification &amp; tool availability</td>
             </tr>
             <tr>
               <td><code>GET</code></td>
               <td><code>/api/runs</code></td>
               <td>None</td>
-              <td><code>{"runs": [{"cohort_id": "...", "status": "SUCCESS"}]}</code></td>
-              <td>Reads cohort manifests</td>
+              <td><code>{"runs": [{"cohort_id": "...", "status": "SUCCESS", "succeeded": ..., "total_subjects": ...}]}</code></td>
+              <td>Reads cohort manifests under <code>outputs/dashboard_cohorts</code></td>
             </tr>
             <tr>
               <td><code>POST</code></td>
               <td><code>/api/runs</code></td>
-              <td><code>{"n_subjects": 2, "t_vol": 60, "seed": 42}</code></td>
-              <td><code>{"cohort_id": "...", "status": "STARTED"}</code></td>
-              <td>Spawns synthetic runner process only</td>
+              <td><code>{"n_subjects": 2, "t_vol": 60, "seed": 42, "atlas_mode": "canonical", "model_inference": false}</code></td>
+              <td><code>{"cohort_id": "...", "status": "STARTING", "message": "...", "execution_policy": "STRICTLY_SYNTHETIC_ONLY"}</code></td>
+              <td>Loopback only; spawns synthetic runner process only</td>
             </tr>
             <tr>
               <td><code>GET</code></td>
-              <td><code>/api/artifacts/{id}</code></td>
-              <td>Path parameter</td>
-              <td>Direct image stream (`.png` / `.json`)</td>
-              <td>Path traversal protected</td>
+              <td><code>/api/runs/{cohort_id}/...</code></td>
+              <td>Path / query params (<code>roi=1</code>)</td>
+              <td>Subroutes: <code>/api/runs/{cohort_id}</code>, <code>/process</code>, <code>/log</code>, <code>/subjects/{subject_id}</code>, <code>/connectivity</code>, <code>/timeseries?roi=1</code>, <code>/artifact/{name}</code></td>
+              <td>Path-validated cohort &amp; subject artifacts</td>
+            </tr>
+            <tr>
+              <td><code>GET</code> / <code>POST</code></td>
+              <td><code>/api/intake/sessions...</code></td>
+              <td><code>{"kind": "scan" | "report"}</code> or file stream</td>
+              <td>Subroutes: <code>GET/POST /api/intake/sessions</code>, <code>GET /api/intake/sessions/{id}</code>, <code>.../files</code>, <code>.../validate</code>, <code>.../inspect_dicom</code>, <code>.../convert_dicom</code>, <code>.../process-reports</code>, <code>.../download_bids</code></td>
+              <td>External storage boundary; DICOM conversion gated fail-closed</td>
             </tr>
           </tbody>
         </table>
