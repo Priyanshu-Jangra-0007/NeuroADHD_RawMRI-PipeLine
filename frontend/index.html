@@ -540,13 +540,13 @@
       <section class="stat-row">
         <div class="stat-box">
           <div class="stat-lbl">COHORT RUNS</div>
-          <div class="stat-num" id="kpiRuns">4</div>
-          <div class="stat-desc"><span class="stat-icon-blue">▦</span> Saved executions</div>
+          <div class="stat-num" id="kpiRuns">—</div>
+          <div class="stat-desc"><span class="stat-icon-blue">▦</span> Saved executions (/api/runs)</div>
         </div>
         <div class="stat-box">
           <div class="stat-lbl">SUBJECTS COMPLETED</div>
-          <div class="stat-num" id="kpiSubjects">8</div>
-          <div class="stat-desc"><span class="stat-icon-green">✓</span> Synthetic subjects</div>
+          <div class="stat-num" id="kpiSubjects">—</div>
+          <div class="stat-desc"><span class="stat-icon-green">✓</span> Synthetic subjects (/api/runs)</div>
         </div>
         <div class="stat-box">
           <div class="stat-lbl">CONNECTIVITY FEATURES</div>
@@ -660,7 +660,7 @@
             </div>
             <div class="field-group">
               <label>BOLD Volumes (T)</label>
-              <input type="number" id="ctrlVolumes" value="60" min="50" max="240">
+              <input type="number" id="ctrlVolumes" value="60" min="50" max="120">
             </div>
           </div>
 
@@ -672,26 +672,23 @@
             <div class="field-group">
               <label>Parcellation Atlas</label>
               <select id="ctrlAtlas">
-                <option value="phantom">Synthetic Phantom Atlas (Fast)</option>
+                <option value="synthetic_phantom">Synthetic Phantom Atlas (Fast)</option>
                 <option value="canonical" selected>Canonical Craddock CC200</option>
               </select>
             </div>
           </div>
 
           <button class="run-btn" id="btnRunPipeline">
-            <span>▶</span> Run Synthetic Pipeline
+            <span>▶</span> Launch Real Synthetic Pipeline (POST /api/runs)
           </button>
 
-          <!-- Stepper & Telemetry Animation (Hidden until clicked) -->
+          <!-- Stepper & Live Run Log (Hidden until launched) -->
           <div class="pipe-stepper is-hidden" id="runnerStepper">
             <div class="progress-meta">
-              <strong id="stepStageName">Initializing Stage 1...</strong>
-              <span id="stepPct" class="pct-mono-cyan">0%</span>
+              <strong id="stepStageName">Submitting synthetic cohort run...</strong>
+              <span id="stepPct" class="pct-mono-cyan">—</span>
             </div>
-            <div class="progress-bar-wrap">
-              <div class="progress-bar-fill" id="stepProgressBar"></div>
-            </div>
-            <div class="log-box" id="stepLogBox">Ready.</div>
+            <div class="log-box" id="stepLogBox">Waiting for /api/runs response.</div>
           </div>
         </div>
 
@@ -829,13 +826,13 @@
           <!-- Time-Series Inspector -->
           <div class="roi-inspect-box">
             <div class="roi-inspect-head">
-              <span id="inspectPairText">Hover or Click Matrix Cell to Inspect</span>
-              <strong id="inspectValText">r = +0.00</strong>
+              <span id="inspectPairText">Synthetic demonstration only — select a completed run</span>
+              <strong id="inspectValText">not available</strong>
             </div>
 
             <canvas id="timeseriesCanvas"></canvas>
-            <p class="timeseries-note">
-              Normalized 60-volume BOLD regional time series ($TR = 2.0\text{ s}$) after 31-confound nuisance regression and 0.01–0.10 Hz bandpass filtering.
+            <p class="timeseries-note" id="connectivityStatusNote">
+              Synthetic demonstration only: interactive connectivity and ROI waveforms require a completed run artifact from <code>/api/runs</code>.
             </p>
           </div>
         </div>
@@ -844,22 +841,17 @@
       <!-- Downstream Model Inference Evaluation -->
       <div class="model-eval-card model-eval-card-spaced">
         <div class="model-info-block">
-          <div class="panel-kicker model-kicker-amber">EXPLORATORY RESEARCH CLASSIFIER</div>
+          <div class="panel-kicker model-kicker-amber">EXPLORATORY RESEARCH CLASSIFIER · SYNTHETIC DEMONSTRATION ONLY</div>
           <h4>Frozen Random Forest Inference Module</h4>
           <p>
-            Transforms the 19,900 Fisher-$z$ connectivity vector through the frozen <code>SelectKBest(100)</code> pipeline and evaluates research pattern prediction under zero retraining constraints.
+            No live interactive classifier inference endpoint exists on this dashboard server. Offline benchmark evaluation only transforms 19,900 Fisher-$z$ features via frozen <code>SelectKBest(100)</code> without clinical diagnostic output.
           </p>
         </div>
 
         <div class="model-gauges">
-          <div class="gauge-unit adhd">
-            <span>ADHD-LIKE PATTERN</span>
-            <strong id="probAdhd">52.4%</strong>
-          </div>
-          <div class="model-divider"></div>
-          <div class="gauge-unit ctrl">
-            <span>NEUROTYPICAL PATTERN</span>
-            <strong id="probCtrl">47.6%</strong>
+          <div class="gauge-unit">
+            <span>CLASSIFIER INFERENCE OUTPUT</span>
+            <strong id="classifierAvailabilityText">Not available (no live inference endpoint)</strong>
           </div>
         </div>
       </div>

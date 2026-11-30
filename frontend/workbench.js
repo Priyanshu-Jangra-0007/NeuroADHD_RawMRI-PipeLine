@@ -33,10 +33,10 @@ document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".wb-nav-item[data-nav]").forEach((item) => {
     item.addEventListener("click", () => setNav(item));
   });
-  document.getElementById("btnRunPipeline")?.addEventListener("click", () => simulatePipelineRun());
+  document.getElementById("btnRunPipeline")?.addEventListener("click", () => launchSyntheticPipelineRun());
   renderStageList();
-  renderHeatmap();
-  drawTimeseries(24, 88);
+  renderConnectivityPlaceholder();
+  renderTimeseriesPlaceholder();
 
   const hash = (window.location.hash || "").toLowerCase();
   const search = (window.location.search || "").toLowerCase();
@@ -57,13 +57,13 @@ function switchView(tabKey, targetEl) {
   const targetTab = document.getElementById(`tab-${tabKey}`);
   if (targetTab) targetTab.classList.add("active");
 
-  const btn = targetEl || (typeof event !== "undefined" && event && event.currentTarget) || document.querySelector(`.view-tab[data-tab="${tabKey}"]`) || document.querySelector(`.view-tab[onclick*="${tabKey}"]`);
+  const btn = targetEl || document.querySelector(`.view-tab[data-tab="${tabKey}"]`);
   if (btn) btn.classList.add("active");
 
   if (tabKey === "workbench") {
     setTimeout(() => {
-      renderHeatmap();
-      drawTimeseries(24, 88);
+      renderConnectivityPlaceholder();
+      renderTimeseriesPlaceholder();
     }, 50);
   }
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -88,33 +88,43 @@ function setNav(el) {
   }
 }
 
-// Live telemetry integration
+// Live telemetry integration (no simulated counts)
 async function checkBackendTelemetry() {
   try {
-    const res = await fetch("/api/health");
+    const res = await fetch("/api/health", { cache: "no-store" });
     if (res.ok) {
       const data = await res.json();
       const pill = document.querySelector(".server-pill span:last-child");
       if (pill) {
         pill.innerHTML = `API Server: <strong class="pill-status-ok">READY (${data.execution_policy || "SYNTHETIC"})</strong>`;
       }
-    }
-  } catch (e) {}
-  try {
-    const rRes = await fetch("/api/runs");
-    if (rRes.ok) {
-      const rdata = await rRes.json();
-      if (rdata.runs && rdata.runs.length > 0) {
-        const kRuns = document.getElementById("kpiRuns");
-        const kSubs = document.getElementById("kpiSubjects");
-        if (kRuns) kRuns.textContent = rdata.runs.length;
-        if (kSubs) {
-          const totalSubs = rdata.runs.reduce((acc, r) => acc + (r.succeeded || r.total_subjects || 0), 0);
-          if (totalSubs > 0) kSubs.textContent = totalSubs;
-        }
+      const clsEl = document.getElementById("classifierAvailabilityText");
+      if (clsEl) {
+        clsEl.textContent = data.model_dir_available
+          ? "Not available in live UI (no /api/inference endpoint; model dir configured on host)"
+          : "Not available (no live inference endpoint; NEUROADHD_MODEL_DIR not set)";
       }
     }
   } catch (e) {}
+
+  await refreshLiveRunsKpis();
+}
+
+async function refreshLiveRunsKpis() {
+  const kRuns = document.getElementById("kpiRuns");
+  const kSubs = document.getElementById("kpiSubjects");
+  try {
+    const rRes = await fetch("/api/runs", { cache: "no-store" });
+    if (!rRes.ok) throw new Error(`HTTP ${rRes.status}`);
+    const rdata = await rRes.json();
+    const runs = Array.isArray(rdata.runs) ? rdata.runs : [];
+    const totalSubs = runs.reduce((acc, r) => acc + (r.succeeded || 0), 0);
+    if (kRuns) kRuns.textContent = String(runs.length);
+    if (kSubs) kSubs.textContent = String(totalSubs);
+  } catch (e) {
+    if (kRuns) kRuns.textContent = "not available";
+    if (kSubs) kSubs.textContent = "not available";
+  }
 }
 
 // Render 23 Stages in Reference List
@@ -122,7 +132,7 @@ function renderStageList() {
   const wrap = document.getElementById("stageListWrap");
   if (!wrap) return;
   wrap.innerHTML = PIPELINE_STAGES.map(s => `
-    <div class="stage-item completed" id="stageRow_${s.num}">
+    <div class="stage-item" id="stageRow_${s.num}">
       <span class="stage-dot"></span>
       <span class="stage-num">#${s.num < 10 ? '0' + s.num : s.num}</span>
       <span class="stage-title">${s.name}</span>
@@ -131,176 +141,116 @@ function renderStageList() {
   `).join("");
 }
 
-// Live Simulated Pipeline Runner Animation
-let runTimer = null;
-let activeSeed = 42;
+// Real backend pipeline launch via POST /api/runs (zero client-side simulation)
+let runPollTimer = null;
 
-function simulatePipelineRun() {
+async function launchSyntheticPipelineRun() {
   const btn = document.getElementById("btnRunPipeline");
   const stepper = document.getElementById("runnerStepper");
   const stageName = document.getElementById("stepStageName");
   const pct = document.getElementById("stepPct");
-  const fill = document.getElementById("stepProgressBar");
   const logBox = document.getElementById("stepLogBox");
 
-  const seedVal = parseInt(document.getElementById("ctrlSeed").value || "42", 10);
-  const numSubjects = parseInt(document.getElementById("ctrlSubjects").value || "2", 10);
-  const numVols = parseInt(document.getElementById("ctrlVolumes").value || "60", 10);
-  activeSeed = seedVal;
+  const seedVal = parseInt(document.getElementById("ctrlSeed")?.value || "42", 10);
+  const numSubjects = parseInt(document.getElementById("ctrlSubjects")?.value || "2", 10);
+  const numVols = parseInt(document.getElementById("ctrlVolumes")?.value || "60", 10);
+  const atlasMode = document.getElementById("ctrlAtlas")?.value || "canonical";
 
-  btn.disabled = true;
-  btn.innerHTML = `<span>⏳</span> Pipeline Running...`;
-  stepper.classList.remove("is-hidden");
-  logBox.textContent = `[INFO] Initializing synthetic cohort run...\n[INFO] Subjects: ${numSubjects}, Random Seed: ${seedVal}, Volumes: ${numVols}\n`;
+  if (btn) btn.disabled = true;
+  stepper?.classList.remove("is-hidden");
+  if (stageName) stageName.textContent = "Submitting real POST /api/runs request...";
+  if (pct) pct.textContent = "PENDING";
+  if (logBox) {
+    logBox.textContent = `[INFO] Requesting backend synthetic run (n_subjects=${numSubjects}, t_vol=${numVols}, seed=${seedVal}, atlas=${atlasMode})...\n`;
+  }
 
-  let currentStage = 0;
-  clearInterval(runTimer);
-
-  runTimer = setInterval(() => {
-    currentStage++;
-    const stage = PIPELINE_STAGES[currentStage - 1];
-    const percentage = Math.round((currentStage / 23) * 100);
-
-    stageName.textContent = `Stage ${stage.num}/23: ${stage.name}`;
-    pct.textContent = `${percentage}%`;
-    fill.style.width = `${percentage}%`;
-
-    logBox.textContent += `[OK] Stage ${stage.num} (${stage.code}) verified cleanly in memory.\n`;
-    logBox.scrollTop = logBox.scrollHeight;
-
-    if (currentStage >= 23) {
-      clearInterval(runTimer);
-      stageName.textContent = "Pipeline Completed Successfully (23/23)";
-      pct.textContent = "100%";
-      fill.style.width = "100%";
-      logBox.textContent += `[SUCCESS] Output manifest and roi_CC200.csv generated.\n[SUCCESS] 19,900 Fisher-z connectivity features ready.\n`;
-      btn.disabled = false;
-      btn.innerHTML = `<span>▶</span> Run Synthetic Pipeline`;
-
-      // Update KPI Run and Subject counters dynamically
-      const runs = document.getElementById("kpiRuns");
-      if (runs) runs.textContent = parseInt(runs.textContent, 10) + 1;
-      const subs = document.getElementById("kpiSubjects");
-      if (subs) subs.textContent = parseInt(subs.textContent, 10) + numSubjects;
-
-      // Update Downstream Model Predictions dynamically based on the Seed & Cohort
-      let adhdProb = "52.4";
-      let ctrlProb = "47.6";
-      if (seedVal !== 42) {
-        const hashSeed = Math.abs(Math.sin(seedVal * 12.9898 + 78.233) * 43758.5453) % 1;
-        adhdProb = (32.0 + hashSeed * 38.0).toFixed(1);
-        ctrlProb = (100.0 - parseFloat(adhdProb)).toFixed(1);
-      }
-      const pAdhd = document.getElementById("probAdhd");
-      const pCtrl = document.getElementById("probCtrl");
-      if (pAdhd) pAdhd.textContent = `${adhdProb}%`;
-      if (pCtrl) pCtrl.textContent = `${ctrlProb}%`;
-
-      // Redraw CC200 heatmap and BOLD waveforms with the active seed
-      renderHeatmap(activeSeed);
-      const defaultRoiA = (15 + (seedVal % 50));
-      const defaultRoiB = (60 + (seedVal % 80));
-      document.getElementById("inspectPairText").textContent = `Region #${defaultRoiA + 1} ↔ Region #${defaultRoiB + 1}`;
-      const defaultCorr = (Math.sin(defaultRoiA * 0.15 + defaultRoiB * 0.22 + (activeSeed % 7)) * 0.82).toFixed(3);
-      document.getElementById("inspectValText").textContent = `r = ${parseFloat(defaultCorr) > 0 ? '+' : ''}${defaultCorr}`;
-      drawTimeseries(defaultRoiA, defaultRoiB);
+  try {
+    const res = await fetch("/api/runs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        n_subjects: numSubjects,
+        t_vol: numVols,
+        seed: seedVal,
+        atlas_mode: atlasMode,
+        model_inference: false,
+      }),
+    });
+    const payload = await res.json();
+    if (!res.ok) {
+      throw new Error(payload.error || `HTTP ${res.status}`);
     }
-  }, 160);
+    const cohortId = payload.cohort_id;
+    if (stageName) stageName.textContent = `Queued cohort ${cohortId} (${payload.status})`;
+    if (pct) pct.textContent = payload.status || "STARTING";
+    if (logBox) logBox.textContent += `[OK] ${payload.message || "Queued"} (${cohortId})\n`;
+    pollCohortProcess(cohortId);
+  } catch (err) {
+    if (stageName) stageName.textContent = "Run launch unavailable or rejected";
+    if (pct) pct.textContent = "ERROR";
+    if (logBox) logBox.textContent += `[ERROR] ${err.message}\n`;
+    if (btn) btn.disabled = false;
+  }
 }
 
-// Interactive Heatmap Drawing on Canvas
-function renderHeatmap(seed = activeSeed) {
-  activeSeed = seed;
+function pollCohortProcess(cohortId) {
+  clearInterval(runPollTimer);
+  const btn = document.getElementById("btnRunPipeline");
+  const stageName = document.getElementById("stepStageName");
+  const pct = document.getElementById("stepPct");
+  const logBox = document.getElementById("stepLogBox");
+
+  runPollTimer = setInterval(async () => {
+    try {
+      const res = await fetch(`/api/runs/${encodeURIComponent(cohortId)}/process`, { cache: "no-store" });
+      if (!res.ok) return;
+      const proc = await res.json();
+      if (pct) pct.textContent = proc.status || "RUNNING";
+      if (stageName) stageName.textContent = `Cohort ${cohortId}: ${proc.status || "RUNNING"}`;
+      if (proc.status && !["STARTING", "RUNNING"].includes(proc.status)) {
+        clearInterval(runPollTimer);
+        if (btn) btn.disabled = false;
+        if (logBox) logBox.textContent += `[DONE] Backend cohort finished with status: ${proc.status}\n`;
+        await refreshLiveRunsKpis();
+      }
+    } catch (_err) {
+      clearInterval(runPollTimer);
+      if (btn) btn.disabled = false;
+    }
+  }, 2000);
+}
+
+// Placeholder canvases (no simulated Math.sin matrices or correlation readouts)
+function renderConnectivityPlaceholder() {
   const canvas = document.getElementById("heatmapCanvas");
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
   const size = 300;
-  const n = 50; // Visual block approximation for rendering performance
-  const blockSize = size / n;
-
   ctx.clearRect(0, 0, size, size);
-
-  // Deterministic seed pattern derived from activeSeed
-  for (let i = 0; i < n; i++) {
-    for (let j = 0; j < n; j++) {
-      if (i === j) {
-        ctx.fillStyle = "#ff5555"; // Self-correlation r = 1.0
-      } else {
-        const val = Math.sin((i * 7 + (activeSeed % 11)) + (j * 11)) * Math.cos(i * j * 0.05 + activeSeed * 0.03);
-        if (val > 0.3) {
-          ctx.fillStyle = `rgba(229, 62, 62, ${Math.min(1, val)})`;
-        } else if (val < -0.3) {
-          ctx.fillStyle = `rgba(66, 153, 225, ${Math.min(1, Math.abs(val))})`;
-        } else {
-          ctx.fillStyle = `rgba(226, 232, 240, ${Math.max(0.1, 0.4 - Math.abs(val))})`;
-        }
-      }
-      ctx.fillRect(i * blockSize, j * blockSize, blockSize, blockSize);
-    }
-  }
-
-  // Attach crosshair interaction only once
-  if (!canvas._hasHoverListener) {
-    canvas._hasHoverListener = true;
-    canvas.addEventListener("mousemove", (e) => {
-      const rect = canvas.getBoundingClientRect();
-      const x = Math.floor((e.clientX - rect.left) / (rect.width / 200));
-      const y = Math.floor((e.clientY - rect.top) / (rect.height / 200));
-
-      const corr = Math.sin(x * 0.15 + y * 0.22 + (activeSeed % 7)) * 0.82;
-      document.getElementById("inspectPairText").textContent = `Region #${x + 1} ↔ Region #${y + 1}`;
-      document.getElementById("inspectValText").textContent = `r = ${corr > 0 ? '+' : ''}${corr.toFixed(3)}`;
-
-      drawTimeseries(x, y);
-    });
-  }
+  ctx.fillStyle = "#f3f6fa";
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = "#cbd7e3";
+  ctx.strokeRect(0.5, 0.5, size - 1, size - 1);
+  ctx.fillStyle = "#40526a";
+  ctx.font = "600 13px sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("Synthetic demonstration only", size / 2, size / 2 - 8);
+  ctx.font = "12px sans-serif";
+  ctx.fillStyle = "#60738c";
+  ctx.fillText("No live run matrix loaded", size / 2, size / 2 + 14);
 }
 
-// Time-Series Graph Simulation
-function drawTimeseries(roiA, roiB) {
+function renderTimeseriesPlaceholder() {
   const canvas = document.getElementById("timeseriesCanvas");
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
-  const w = canvas.width = canvas.offsetWidth;
-  const h = canvas.height = canvas.offsetHeight;
-
-  if (w <= 0 || h <= 0) return;
+  const w = (canvas.width = canvas.offsetWidth || 420);
+  const h = (canvas.height = canvas.offsetHeight || 160);
   ctx.clearRect(0, 0, w, h);
-
-  // Grid
-  ctx.strokeStyle = "#16253b";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let y = 20; y < h; y += 30) {
-    ctx.moveTo(0, y);
-    ctx.lineTo(w, y);
-  }
-  ctx.stroke();
-
-  const numVols = parseInt(document.getElementById("ctrlVolumes")?.value || "60", 10);
-  const seedShift = (activeSeed % 10) * 0.15;
-
-  // Signal 1 (Blue)
-  ctx.strokeStyle = "#58d5e6";
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  for (let t = 0; t < numVols; t++) {
-    const px = (t / (numVols - 1)) * w;
-    const py = (h / 2) + Math.sin(t * 0.35 + roiA * 0.2 + seedShift) * 35 + Math.cos(t * 0.8) * 12;
-    if (t === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
-  ctx.stroke();
-
-  // Signal 2 (Violet)
-  ctx.strokeStyle = "#b29aff";
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  for (let t = 0; t < numVols; t++) {
-    const px = (t / (numVols - 1)) * w;
-    const py = (h / 2) + Math.sin(t * 0.35 + roiA * 0.2 + 0.3 + seedShift) * 32 + Math.cos(t * 0.75 + roiB * 0.2) * 15;
-    if (t === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
-  ctx.stroke();
+  ctx.fillStyle = "#f7f9fc";
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = "#40526a";
+  ctx.font = "600 13px sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("Synthetic demonstration only — BOLD time series not available", w / 2, h / 2);
 }
