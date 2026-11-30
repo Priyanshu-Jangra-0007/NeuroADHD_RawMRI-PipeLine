@@ -26,28 +26,30 @@ const PIPELINE_STAGES = [
 ];
 
 // Initialize UI
-document.addEventListener("DOMContentLoaded", () => {
-  document.querySelectorAll("[data-switch-tab]").forEach((btn) => {
-    btn.addEventListener("click", () => switchView(btn.dataset.switchTab, btn));
-  });
-  document.querySelectorAll(".wb-nav-item[data-nav]").forEach((item) => {
-    item.addEventListener("click", () => setNav(item));
-  });
-  document.getElementById("btnRunPipeline")?.addEventListener("click", () => launchSyntheticPipelineRun());
-  renderStageList();
-  renderConnectivityPlaceholder();
-  renderTimeseriesPlaceholder();
+if (typeof document !== "undefined") {
+  document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll("[data-switch-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => switchView(btn.dataset.switchTab, btn));
+    });
+    document.querySelectorAll(".wb-nav-item[data-nav]").forEach((item) => {
+      item.addEventListener("click", () => setNav(item));
+    });
+    document.getElementById("btnRunPipeline")?.addEventListener("click", () => launchSyntheticPipelineRun());
+    renderStageList();
+    renderConnectivityPlaceholder();
+    renderTimeseriesPlaceholder();
 
-  const hash = (window.location.hash || "").toLowerCase();
-  const search = (window.location.search || "").toLowerCase();
-  if (hash.includes("workbench") || hash.includes("live") || hash.includes("prototype") || search.includes("workbench")) {
-    switchView("workbench");
-  } else if (hash.includes("api") || search.includes("api")) {
-    switchView("api");
-  }
+    const hash = (window.location.hash || "").toLowerCase();
+    const search = (window.location.search || "").toLowerCase();
+    if (hash.includes("workbench") || hash.includes("live") || hash.includes("prototype") || search.includes("workbench")) {
+      switchView("workbench");
+    } else if (hash.includes("api") || search.includes("api")) {
+      switchView("api");
+    }
 
-  checkBackendTelemetry();
-});
+    checkBackendTelemetry();
+  });
+}
 
 // View Switching & Robust Navigation
 function switchView(tabKey, targetEl) {
@@ -88,16 +90,77 @@ function setNav(el) {
   }
 }
 
+function applyAuthorizationTelemetry(doc, payload) {
+  if (!doc) return { authorized: false };
+  const pillText = doc.getElementById("serverPillText");
+  const kpiState = doc.getElementById("kpiAuthState");
+  const kpiPending = doc.getElementById("kpiAuthPending");
+
+  const authorized = Boolean(
+    payload &&
+      payload.real_data_authorized === true &&
+      String(payload.authorization_status || "").toUpperCase() === "AUTHORIZED"
+  );
+
+  if (!authorized) {
+    if (pillText) {
+      pillText.textContent = "SYNTHETIC ONLY - REAL DATA LOCKED";
+      pillText.className = "pill-status-locked";
+    }
+    const authState = (payload && payload.authorization_status) || "NOT_AUTHORIZED";
+    if (kpiState) {
+      kpiState.textContent = authState;
+      kpiState.className = "stat-num locked";
+    }
+    if (kpiPending) {
+      if (payload && typeof payload === "object" && payload.pending_items_count != null) {
+        const total = payload.total_items_count ?? 23;
+        kpiPending.textContent = `${payload.pending_items_count}/${total} requirements pending`;
+      } else {
+        kpiPending.textContent = "Authorization check failed closed (/api/authorization unavailable)";
+      }
+    }
+    return { authorized: false };
+  }
+
+  if (pillText) {
+    pillText.textContent = "AUTHORIZED (REAL DATA ENABLED)";
+    pillText.className = "pill-status-ok";
+  }
+  if (kpiState) {
+    kpiState.textContent = payload.authorization_status || "AUTHORIZED";
+    kpiState.className = "stat-num";
+  }
+  if (kpiPending) {
+    const pending = payload.pending_items_count ?? 0;
+    const total = payload.total_items_count ?? 23;
+    kpiPending.textContent = `${pending}/${total} requirements pending`;
+  }
+  return { authorized: true };
+}
+
+async function refreshAuthorizationTelemetry(fetchFn, doc) {
+  const targetDoc = doc || (typeof document !== "undefined" ? document : null);
+  const fetcher = fetchFn || (typeof fetch !== "undefined" ? fetch.bind(globalThis) : null);
+  if (!fetcher) return applyAuthorizationTelemetry(targetDoc, null);
+  try {
+    const res = await fetcher("/api/authorization", { cache: "no-store" });
+    if (!res || !res.ok) return applyAuthorizationTelemetry(targetDoc, null);
+    const payload = await res.json();
+    return applyAuthorizationTelemetry(targetDoc, payload);
+  } catch (_err) {
+    return applyAuthorizationTelemetry(targetDoc, null);
+  }
+}
+
 // Live telemetry integration (no simulated counts)
 async function checkBackendTelemetry() {
+  await refreshAuthorizationTelemetry();
+
   try {
     const res = await fetch("/api/health", { cache: "no-store" });
     if (res.ok) {
       const data = await res.json();
-      const pill = document.querySelector(".server-pill span:last-child");
-      if (pill) {
-        pill.innerHTML = `API Server: <strong class="pill-status-ok">READY (${data.execution_policy || "SYNTHETIC"})</strong>`;
-      }
       const clsEl = document.getElementById("classifierAvailabilityText");
       if (clsEl) {
         clsEl.textContent = data.model_dir_available
@@ -311,4 +374,11 @@ function renderTimeseriesPlaceholder() {
   ctx.font = "600 13px sans-serif";
   ctx.textAlign = "center";
   ctx.fillText("Synthetic demonstration only — BOLD time series not available", w / 2, h / 2);
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    applyAuthorizationTelemetry,
+    refreshAuthorizationTelemetry,
+  };
 }

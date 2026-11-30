@@ -514,9 +514,9 @@
       <header class="wb-topbar">
         <div class="wb-crumb">Research / <strong>Workbench Portal</strong></div>
         <div class="wb-top-right">
-          <div class="server-pill">
+          <div class="server-pill" id="serverPill">
             <span class="pulse-dot pulse-dot-sm"></span>
-            <span>API Server: <strong>READY</strong></span>
+            <span id="serverPillText" class="pill-status-locked">SYNTHETIC ONLY - REAL DATA LOCKED</span>
           </div>
         </div>
       </header>
@@ -555,8 +555,8 @@
         </div>
         <div class="stat-box">
           <div class="stat-lbl">REAL-DATA AUTHORIZATION</div>
-          <div class="stat-num locked">LOCKED</div>
-          <div class="stat-desc"><span class="stat-icon-amber">⬡</span> 23 requirements pending</div>
+          <div class="stat-num locked" id="kpiAuthState">NOT_AUTHORIZED</div>
+          <div class="stat-desc" id="kpiAuthPending"><span class="stat-icon-amber">⬡</span> 23/23 requirements pending</div>
         </div>
       </section>
 
