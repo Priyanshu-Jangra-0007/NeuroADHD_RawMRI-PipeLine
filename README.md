@@ -27,7 +27,7 @@ Ingesting raw 4D resting-state fMRI scans in BIDS format, executing standardized
 >
 > The complete 23-stage raw resting-state fMRI preprocessing pipeline, pure-Python Quickshear defacing (`DEC-DEF-03`), metadata-driven slice-timing correction (`DEC-STC-01`), B0 susceptibility distortion correction (`DEC-SDC-02`), institutional governance readiness package (Step 7), formal real-data authorization evidence validator (Step 8), and N=6 synthetic feasibility pilot protocol (Step 9) are fully implemented, verified, and merged on `main`.
 >
-> **Automated Test Suite Status:** 519 automated unit and integration tests passed (0 failed, 7 skipped; 82% statement coverage across `src/`).
+> **Automated Test Suite Status:** 524 automated unit and integration tests passed (0 failed, 7 skipped; 82% statement coverage across `src/`).
 >
 > **Research Safety Gate Posture:** Real-data human participant preprocessing remains fail-closed and strictly disabled (`real_data_authorized = false`, `NOT_AUTHORIZED`, all 23 register items `PENDING`) in `configs/research_authorization_register.json` until genuine institutional ethics committee (IEC) approval and executed DUA records are archived. Real MRI data operations will fail closed until genuine human institutional approvals exist.
 
@@ -175,8 +175,8 @@ NEUROADHD_HMAC_KEY="local_test_key" pytest tests -q
 ```
 
 **Test Suite Metrics (Measured on `fix/dashboard-pilot-warning`):**
-- **Collected:** 526 tests
-- **Passed:** 519 passed
+- **Collected:** 531 tests
+- **Passed:** 524 passed
 - **Skipped:** 7 skipped
 - **Failed:** 0 failed
 - **Statement Coverage:** 82% across `src/` (`pytest --cov=src`, `5851` statements, `1039` missed; including `76%` on [`src/validation/authorization_evidence.py`](src/validation/authorization_evidence.py), `85%` on [`src/validation/authorization_gate.py`](src/validation/authorization_gate.py), and `86%` on [`src/preprocessing/defacing.py`](src/preprocessing/defacing.py))
