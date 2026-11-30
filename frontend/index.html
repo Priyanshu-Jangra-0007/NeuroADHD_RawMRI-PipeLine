@@ -333,8 +333,8 @@
             </tr>
             <tr>
               <td><code>DEFACING</code></td>
-              <td><code>0.0mm LOSS (VERIFIED)</code></td>
-              <td>Pure-Python Quickshear algorithm validation</td>
+              <td><code id="specDefacingStatus">SKIPPED_TOOL_UNAVAILABLE</code></td>
+              <td>Synthetic phantom validation (Quickshear <code>brain_max_diff == 0.0</code>, source: <code>docs/STEP6_MRI_DEFACING_AND_ANONYMIZATION.md</code>); host binary check via <code>/api/pipeline/verification</code></td>
             </tr>
             <tr>
               <td><code>QC &amp; NOTES</code></td>
@@ -699,8 +699,11 @@
               <div class="panel-kicker">ARCHITECTURE ORDER</div>
               <h3>23 Pipeline Stages</h3>
             </div>
-            <span class="panel-badge badge-green">VERIFIED SAFE</span>
+            <span class="panel-badge badge-amber" id="pipelineVerificationBadge">SYNTHETIC PHANTOM VALIDATION — LOADING</span>
           </div>
+          <p class="panel-subcopy" id="pipelineVerificationSource">
+            Synthetic phantom validation source: <code>outputs/step3_validation/step3_validation_report.json</code> (via <code>/api/pipeline/verification</code>).
+          </p>
 
           <div class="stage-mini-list" id="stageListWrap">
             <!-- Dynamically populated stages -->
@@ -716,10 +719,10 @@
             <div class="panel-kicker">STAGE 7 &amp; STAGE 13 DIAGNOSTIC AUDIT</div>
             <h3>Orthographic Quality Control Overlays</h3>
           </div>
-          <span class="panel-badge badge-green">0.0 BRAIN TISSUE LOSS</span>
+          <span class="panel-badge badge-amber" id="defacingStatusBadge">SKIPPED_TOOL_UNAVAILABLE</span>
         </div>
-        <p class="panel-subcopy">
-          Multi-planar orthographic projections verified across pure-Python Quickshear defacing, Otsu brain masking, 3-class GMM segmentation, and SyN non-linear registration.
+        <p class="panel-subcopy" id="qcValidationSourceNote">
+          Synthetic phantom validation (source: <code>docs/STEP6_MRI_DEFACING_AND_ANONYMIZATION.md</code> &amp; <code>/api/pipeline/verification</code>) — live host tool check defaults to <code>SKIPPED_TOOL_UNAVAILABLE</code> if external defacing binary is absent.
         </p>
 
         <div class="qc-image-grid">

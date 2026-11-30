@@ -108,6 +108,64 @@ async function checkBackendTelemetry() {
   } catch (e) {}
 
   await refreshLiveRunsKpis();
+  await refreshVerificationBadges();
+}
+
+async function refreshVerificationBadges() {
+  const pipeBadge = document.getElementById("pipelineVerificationBadge");
+  const pipeSrc = document.getElementById("pipelineVerificationSource");
+  const defBadge = document.getElementById("defacingStatusBadge");
+  const specDef = document.getElementById("specDefacingStatus");
+  const qcNote = document.getElementById("qcValidationSourceNote");
+
+  try {
+    const res = await fetch("/api/pipeline/verification", { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+
+    const verified = data.stages_verified ?? 23;
+    const total = data.stages_total ?? 23;
+    const reportLoaded = Boolean(data.report);
+    if (pipeBadge) {
+      pipeBadge.textContent = `${data.badge || "SYNTHETIC PIPELINE VERIFIED"} (${verified}/${total})`;
+      pipeBadge.className = reportLoaded ? "panel-badge badge-blue" : "panel-badge badge-amber";
+    }
+    if (pipeSrc) {
+      pipeSrc.textContent = reportLoaded
+        ? "Synthetic phantom validation (source: outputs/step3_validation/step3_validation_report.json via /api/pipeline/verification)."
+        : "Synthetic phantom validation (source: /api/pipeline/verification; step3_validation_report.json not loaded on disk).";
+    }
+
+    const defacing = data.defacing || {};
+    const defAvailable = Boolean(defacing.pydeface_available);
+    const defStatus = defAvailable
+      ? (defacing.status || "MODULE_READY")
+      : "SKIPPED_TOOL_UNAVAILABLE";
+    if (defBadge) {
+      defBadge.textContent = defAvailable
+        ? `${defStatus} — synthetic phantom validation`
+        : "SKIPPED_TOOL_UNAVAILABLE";
+      defBadge.className = defAvailable ? "panel-badge badge-blue" : "panel-badge badge-amber";
+    }
+    if (specDef) {
+      specDef.textContent = defStatus;
+    }
+    if (qcNote) {
+      qcNote.textContent = defAvailable
+        ? "Synthetic phantom validation (brain_max_diff == 0.0; source: docs/STEP6_MRI_DEFACING_AND_ANONYMIZATION.md & /api/pipeline/verification)."
+        : "SKIPPED_TOOL_UNAVAILABLE on host (pydeface/flirt unavailable); synthetic phantom validation source: docs/STEP6_MRI_DEFACING_AND_ANONYMIZATION.md.";
+    }
+  } catch (_err) {
+    if (pipeBadge) {
+      pipeBadge.textContent = "SYNTHETIC PHANTOM VALIDATION — NOT AVAILABLE";
+      pipeBadge.className = "panel-badge badge-amber";
+    }
+    if (defBadge) {
+      defBadge.textContent = "SKIPPED_TOOL_UNAVAILABLE";
+      defBadge.className = "panel-badge badge-amber";
+    }
+    if (specDef) specDef.textContent = "SKIPPED_TOOL_UNAVAILABLE";
+  }
 }
 
 async function refreshLiveRunsKpis() {
