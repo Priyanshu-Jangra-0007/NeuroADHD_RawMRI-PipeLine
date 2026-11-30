@@ -27,7 +27,7 @@ Ingesting raw 4D resting-state fMRI scans in BIDS format, executing standardized
 >
 > The complete 23-stage raw resting-state fMRI preprocessing pipeline, pure-Python Quickshear defacing (`DEC-DEF-03`), metadata-driven slice-timing correction (`DEC-STC-01`), B0 susceptibility distortion correction (`DEC-SDC-02`), institutional governance readiness package (Step 7), formal real-data authorization evidence validator (Step 8), and N=6 synthetic feasibility pilot protocol (Step 9) are fully implemented, verified, and merged on `main`.
 >
-> **Automated Test Suite Status:** All 516 automated unit and integration tests are passing (0 failed, 7 skipped; 83% statement coverage across `src/`).
+> **Automated Test Suite Status:** 519 automated unit and integration tests passed (0 failed, 7 skipped; 82% statement coverage across `src/`).
 >
 > **Research Safety Gate Posture:** Real-data human participant preprocessing remains fail-closed and strictly disabled (`real_data_authorized = false`, `NOT_AUTHORIZED`, all 23 register items `PENDING`) in `configs/research_authorization_register.json` until genuine institutional ethics committee (IEC) approval and executed DUA records are archived. Real MRI data operations will fail closed until genuine human institutional approvals exist.
 
@@ -174,12 +174,12 @@ Run the automated test suite with the HMAC integrity key:
 NEUROADHD_HMAC_KEY="local_test_key" pytest tests -q
 ```
 
-**Test Suite Metrics (Measured November 2026, Steps 1–9 Complete):**
-- **Collected:** 523 tests
-- **Passed:** 516 passed
+**Test Suite Metrics (Measured on `fix/dashboard-pilot-warning`):**
+- **Collected:** 526 tests
+- **Passed:** 519 passed
 - **Skipped:** 7 skipped
 - **Failed:** 0 failed
-- **Statement Coverage:** 83% across `src/` (`pytest --cov=src`, including `77%` on [`src/validation/authorization_evidence.py`](src/validation/authorization_evidence.py), `84%` on [`src/validation/authorization_gate.py`](src/validation/authorization_gate.py), and `86%` on [`src/preprocessing/defacing.py`](src/preprocessing/defacing.py))
+- **Statement Coverage:** 82% across `src/` (`pytest --cov=src`, `5851` statements, `1039` missed; including `76%` on [`src/validation/authorization_evidence.py`](src/validation/authorization_evidence.py), `85%` on [`src/validation/authorization_gate.py`](src/validation/authorization_gate.py), and `86%` on [`src/preprocessing/defacing.py`](src/preprocessing/defacing.py))
 
 **Running the model-dependent tests:**
 - **2 skipped model tests** (`test_container_require_model_inference_fails_closed_without_mount`, etc.) require setting `NEUROADHD_MODEL_DIR` pointing to the trusted frozen model directory (e.g. `NeuroADHD_ModelBenchmark/results/final_locked`).

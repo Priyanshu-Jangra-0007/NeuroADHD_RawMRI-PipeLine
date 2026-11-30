@@ -996,7 +996,31 @@ body{min-width:320px;overflow-x:hidden;background:var(--bg);background-image:rad
 @media(max-width:360px){.view-tab{font-size:11px}.spec-badge{font-size:8px}.stat-lbl{font-size:9px}.stat-box{padding:11px}.spec-table th,.spec-table td{padding:6px 4px}.wb-nav-item{flex-basis:45%;justify-content:flex-start}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 
+[hidden],.is-hidden{display:none!important}
+.pilot-top-warning{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:9px clamp(14px,3vw,32px);background:#fff7e2;border-bottom:1px solid #e6c670;color:#624807;font-size:12.5px}
+.pilot-top-warning strong{font-weight:700;letter-spacing:.2px}
+.pilot-top-warning small{color:#79550b;font-size:11.5px}
+.pilot-readiness-panel{margin-bottom:24px}
+.pilot-warning-banner{display:flex;align-items:flex-start;gap:12px;padding:12px 15px;margin-bottom:14px;border-radius:var(--radius-sm);background:#fff4d8;border:1px solid #dfb755;border-left:4px solid #bd8419;color:#5c4206}
+.pilot-warning-icon{flex:0 0 auto;width:22px;height:22px;border-radius:50%;background:#bd8419;color:#fff;font-weight:800;font-size:13px;display:inline-flex;align-items:center;justify-content:center;margin-top:2px}
+.pilot-warning-banner strong{display:block;font-size:13px;line-height:1.4;color:#4f3704}
+.pilot-warning-banner small{display:block;margin-top:2px;font-size:11.5px;color:#73530d}
+.pilot-status-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.pilot-status-item{background:#f7f9fc;border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;min-width:0}
+.pilot-item-label{display:block;font-size:10px;font-weight:650;letter-spacing:.5px;text-transform:uppercase;color:var(--text-muted);margin-bottom:4px}
+.pilot-item-val{display:block;font-size:12.5px;font-weight:700;color:var(--text);overflow-wrap:anywhere}
+.pilot-item-val.locked{color:#8b5b08}
+.pilot-warnings-box{background:#fff8e6;border:1px solid #ecd38f;border-radius:var(--radius-sm);padding:10px 14px;margin-bottom:14px}
+.pilot-warnings-box strong{display:block;font-size:12px;color:#624807;margin-bottom:6px}
+.pilot-warnings-list{margin:0;padding-left:18px;font-size:12px;color:#6d510b}
+.pilot-table-wrap{overflow-x:auto}
+.status-tag{display:inline-block;padding:2px 7px;border-radius:999px;font-family:var(--font-mono);font-size:10px;font-weight:600}
+.status-tag.status-locked{background:#fff5dc;border:1px solid #e9cf72;color:#79550b}
+@media(max-width:900px){.pilot-status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.pilot-status-grid{grid-template-columns:1fr}}
+
 </style>
+<script defer src="/pilot-readiness.js"></script>
 </head>
 <body>
 
@@ -1026,6 +1050,11 @@ body{min-width:320px;overflow-x:hidden;background:var(--bg);background-image:rad
     </button>
   </div>
 </header>
+
+<div id="pilotTopWarningBar" class="pilot-top-warning" role="alert" data-auth-state="blocked">
+  <strong id="pilotTopWarningText">REAL-DATA PILOT BLOCKED — INSTITUTIONAL AUTHORIZATION NOT GRANTED</strong>
+  <small>Strictly synthetic feasibility mode · Driven by /api/pilot/readiness</small>
+</div>
 
 <!-- ========================================================================
      TAB 1: COMPREHENSIVE TECHNICAL DESIGN SPECIFICATION
@@ -1544,6 +1573,79 @@ body{min-width:320px;overflow-x:hidden;background:var(--bg);background-image:rad
         </div>
       </section>
 
+      <!-- Step 9: Synthetic N=6 Pilot Readiness (endpoint-driven fail-closed warning) -->
+      <section class="qc-studio pilot-readiness-panel" id="pilot-readiness">
+        <div class="panel-head">
+          <div>
+            <div class="panel-kicker">STEP 9 FEASIBILITY PREPARATION · STRICTLY SYNTHETIC ONLY</div>
+            <h3>Synthetic N=6 Pilot Readiness</h3>
+          </div>
+          <span class="panel-badge badge-amber" id="pilotAuthBadge">NOT AUTHORIZED FOR REAL MRI</span>
+        </div>
+
+        <div class="pilot-warning-banner" id="pilotWarningBanner" role="alert" data-auth-state="blocked">
+          <span class="pilot-warning-icon" aria-hidden="true">!</span>
+          <div>
+            <strong id="pilotPersistentWarning">REAL-DATA PILOT BLOCKED — INSTITUTIONAL AUTHORIZATION NOT GRANTED</strong>
+            <small id="pilotWarningSubtext">Feasibility rehearsal on synthetic placeholders only · No clinical diagnoses or real participant IDs</small>
+          </div>
+        </div>
+
+        <div class="pilot-status-grid">
+          <div class="pilot-status-item">
+            <span class="pilot-item-label">Pilot Slots</span>
+            <strong class="pilot-item-val" id="pilotSlotsCount">6</strong>
+          </div>
+          <div class="pilot-status-item">
+            <span class="pilot-item-label">Synthetic Dry-Run Status</span>
+            <strong class="pilot-item-val" id="pilotSynthStatus">READY_FOR_SYNTHETIC_DRY_RUN</strong>
+          </div>
+          <div class="pilot-status-item">
+            <span class="pilot-item-label">Real-Data Auth Status</span>
+            <strong class="pilot-item-val locked" id="pilotAuthStatus">NOT_AUTHORIZED (PENDING_EVIDENCE)</strong>
+          </div>
+          <div class="pilot-status-item">
+            <span class="pilot-item-label">QC Thresholds</span>
+            <strong class="pilot-item-val" id="pilotQcSummary">QC_THRESHOLDS_PENDING_SUPERVISOR_APPROVAL</strong>
+          </div>
+          <div class="pilot-status-item">
+            <span class="pilot-item-label">Resource Peak / Runtime</span>
+            <strong class="pilot-item-val" id="pilotResourceSummary">Checking readiness telemetry…</strong>
+          </div>
+          <div class="pilot-status-item">
+            <span class="pilot-item-label">External Tools</span>
+            <strong class="pilot-item-val" id="pilotToolsSummary">Checking host tools…</strong>
+          </div>
+        </div>
+
+        <div class="pilot-warnings-box">
+          <strong>Missing External Tool Warnings &amp; Readiness Constraints</strong>
+          <ul class="pilot-warnings-list" id="pilotToolWarningsList">
+            <li>Loading host tool readiness checks…</li>
+          </ul>
+        </div>
+
+        <div class="pilot-table-wrap">
+          <table class="spec-table pilot-slots-table" id="pilotSlotsTable">
+            <thead>
+              <tr>
+                <th>SLOT</th>
+                <th>REAL-DATA AUTH</th>
+                <th>SYNTHETIC RUN</th>
+                <th>STC</th>
+                <th>SDC</th>
+                <th>DEFACING</th>
+                <th>FEATURES / QC</th>
+                <th>RUNTIME / RSS / NOTES</th>
+              </tr>
+            </thead>
+            <tbody id="pilotSlotsBody">
+              <tr><td colspan="8">Loading N=6 pilot readiness slots…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <!-- Grid 2: Pipeline Control & 23-Stage List -->
       <div class="wb-grid-2">
 
@@ -1938,10 +2040,7 @@ function setNav(el) {
   } else if (text.includes("connectivity")) {
     document.querySelector(".conn-workspace")?.scrollIntoView({ behavior: "smooth" });
   } else if (text.includes("pilot")) {
-    switchView("spec");
-    setTimeout(() => {
-      document.querySelector("#tab-spec h3:nth-of-type(5)")?.scrollIntoView({ behavior: "smooth" });
-    }, 100);
+    document.getElementById("pilot-readiness")?.scrollIntoView({ behavior: "smooth" });
   }
 }
 

@@ -1183,6 +1183,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             "/": FRONTEND_ROOT / "index.html",
             "/index.html": FRONTEND_ROOT / "index.html",
             "/app.js": FRONTEND_ROOT / "app.js",
+            "/pilot-readiness.js": FRONTEND_ROOT / "pilot-readiness.js",
             "/styles.css": FRONTEND_ROOT / "styles.css",
             "/website_design.html": PROJECT_ROOT / "project_documentation" / "website_design.html",
         }
