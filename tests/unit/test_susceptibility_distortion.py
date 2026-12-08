@@ -58,6 +58,7 @@ from src.preprocessing.registration import (
     resample_4d_bold,
 )
 from src.preprocessing.susceptibility_distortion import (
+    APPLIED_SDC_STATUSES,
     PHASE_ENCODING_DIRECTION_MAP,
     SDC_METHOD_DIRECT_FIELDMAP,
     SDC_METHOD_FIELDMAP_LESS_SYN,
@@ -66,6 +67,7 @@ from src.preprocessing.susceptibility_distortion import (
     SDC_METHOD_PHASE_DIFFERENCE,
     SDC_STATUS_APPLIED_DIRECT_FIELDMAP,
     SDC_STATUS_APPLIED_PEPOLAR_TOPUP,
+    SDC_STATUS_APPLIED_PHASEDIFF,
     SDC_STATUS_SKIPPED_INSUFFICIENT_METADATA,
     SDC_STATUS_SKIPPED_NO_ASSOCIATED_FIELDMAP,
     SDC_STATUS_SKIPPED_TOOL_UNAVAILABLE,
@@ -81,6 +83,7 @@ from src.preprocessing.susceptibility_distortion import (
     compute_total_readout_time,
     detect_sdc_software,
     discover_sdc_inputs,
+    estimate_susceptibility_field,
     evaluate_sdc_correction_qc,
     field_hz_to_displacement,
     format_topup_cnf,
@@ -550,6 +553,115 @@ def test_honest_fallbacks_no_fmap_unsupported_syn_phasediff_and_missing_topup(tm
     )
     with pytest.raises(InvalidSDCInputError, match="EchoTime"):
         run_susceptibility_distortion_correction(bold_d, json_d)
+
+
+def test_phasediff_and_phase12_always_skip_never_applied_phasediff(tmp_path: Path):
+    """Phase-difference SDC (phasediff and phase12) must never return APPLIED_PHASEDIFF, even when prelude/fugue exist."""
+    assert SDC_STATUS_APPLIED_PHASEDIFF not in APPLIED_SDC_STATUSES
+
+    vol_3d, _, aff = _make_structured_phantom_3d(shape=(24, 24, 21))
+    pd_arr = np.ones(vol_3d.shape, dtype=np.float32) * 1.5
+
+    # 1. phasediff with mocked prelude & fugue installed -> SKIPPED_UNSUPPORTED_METHOD, corrected=False
+    ses_pd = tmp_path / "phasediff_tools_present" / "sub-synthetic515" / "ses-1"
+    bold_pd, json_pd = _write_synthetic_bids_bold(
+        ses_pd,
+        subject_id="sub-synthetic515",
+        vol_3d=vol_3d,
+        affine=aff,
+        bold_meta_extra={"PhaseEncodingDirection": "j", "TotalReadoutTime": 0.05},
+    )
+    fmap_pd = ses_pd / "fmap"
+    fmap_pd.mkdir(parents=True, exist_ok=True)
+    nib.save(nib.Nifti1Image(pd_arr, aff), str(fmap_pd / "sub-synthetic515_ses-1_phasediff.nii.gz"))
+    (fmap_pd / "sub-synthetic515_ses-1_phasediff.json").write_text(
+        json.dumps(
+            {
+                "EchoTime1": 0.00492,
+                "EchoTime2": 0.00738,
+                "Units": "rad",
+                "IntendedFor": [f"ses-1/func/{bold_pd.name}"],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with mock.patch(
+        "src.preprocessing.susceptibility_distortion.shutil.which",
+        side_effect=lambda t: f"/fake/bin/{t}" if t in ("prelude", "fugue") else None,
+    ):
+        for req_method in ("auto", "phasediff"):
+            res = run_susceptibility_distortion_correction(bold_pd, json_pd, requested_method=req_method)
+            assert res.status == SDC_STATUS_SKIPPED_UNSUPPORTED_METHOD
+            assert res.status != SDC_STATUS_APPLIED_PHASEDIFF
+            assert res.method == SDC_METHOD_PHASE_DIFFERENCE
+            assert res.corrected is False
+            assert res.displacement_vox is None
+            assert res.field_hz is None
+            assert res.unwarped_mean_3d is None
+            assert res.missing_tools == []
+            assert res.reason and "not implemented" in res.reason.lower()
+
+        with pytest.raises(SDCError, match="not implemented"):
+            run_susceptibility_distortion_correction(bold_pd, json_pd, strict_sdc=True)
+
+    # 2. phase1 + phase2 pair with mocked prelude & fugue installed -> SKIPPED_UNSUPPORTED_METHOD, corrected=False
+    ses_p12 = tmp_path / "phase12_tools_present" / "sub-synthetic516" / "ses-1"
+    bold_p12, json_p12 = _write_synthetic_bids_bold(
+        ses_p12,
+        subject_id="sub-synthetic516",
+        vol_3d=vol_3d,
+        affine=aff,
+        bold_meta_extra={"PhaseEncodingDirection": "j", "TotalReadoutTime": 0.05},
+    )
+    fmap_p12 = ses_p12 / "fmap"
+    fmap_p12.mkdir(parents=True, exist_ok=True)
+    for idx, te in ((1, 0.00492), (2, 0.00738)):
+        nib.save(nib.Nifti1Image(pd_arr * idx, aff), str(fmap_p12 / f"sub-synthetic516_ses-1_phase{idx}.nii.gz"))
+        (fmap_p12 / f"sub-synthetic516_ses-1_phase{idx}.json").write_text(
+            json.dumps(
+                {
+                    "EchoTime": te,
+                    "Units": "rad",
+                    "IntendedFor": [f"ses-1/func/{bold_p12.name}"],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    with mock.patch(
+        "src.preprocessing.susceptibility_distortion.shutil.which",
+        side_effect=lambda t: f"/fake/bin/{t}" if t in ("prelude", "fugue") else None,
+    ):
+        res_p12 = run_susceptibility_distortion_correction(bold_p12, json_p12)
+        assert res_p12.status == SDC_STATUS_SKIPPED_UNSUPPORTED_METHOD
+        assert res_p12.status != SDC_STATUS_APPLIED_PHASEDIFF
+        assert res_p12.method == SDC_METHOD_PHASE_DIFFERENCE
+        assert res_p12.corrected is False
+        assert res_p12.displacement_vox is None
+        with pytest.raises(SDCError):
+            run_susceptibility_distortion_correction(bold_p12, json_p12, strict_sdc=True)
+
+    # 3. Defense-in-depth: even a direct call with a forced APPLIED_PHASEDIFF plan must fail closed to SKIPPED_UNSUPPORTED_METHOD
+    bold_meta = json.loads(json_pd.read_text(encoding="utf-8"))
+    discovery = discover_sdc_inputs(bold_pd, bold_json_path=json_pd, raise_on_ambiguous=True, raise_on_invalid=True)
+    validation = validate_sdc_metadata(nib.load(str(bold_pd)), bold_meta, discovery, raise_on_error=True)
+    forced_plan = {
+        "method": SDC_METHOD_PHASE_DIFFERENCE,
+        "expected_status": SDC_STATUS_APPLIED_PHASEDIFF,
+        "ready_to_apply": True,
+        "missing_tools": [],
+        "reason": None,
+    }
+    res_forced = estimate_susceptibility_field(nib.load(str(bold_pd)), bold_meta, discovery, validation, forced_plan)
+    assert res_forced.status == SDC_STATUS_SKIPPED_UNSUPPORTED_METHOD
+    assert res_forced.status != SDC_STATUS_APPLIED_PHASEDIFF
+    assert res_forced.corrected is False
+    assert res_forced.displacement_vox is None
+    with pytest.raises(SDCError):
+        estimate_susceptibility_field(
+            nib.load(str(bold_pd)), bold_meta, discovery, validation, forced_plan, strict_sdc=True
+        )
 
 
 # ---------------------------------------------------------------------------
