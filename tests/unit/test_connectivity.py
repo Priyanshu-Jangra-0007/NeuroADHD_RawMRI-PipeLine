@@ -5,6 +5,7 @@ import hashlib
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 import nibabel as nib
 import numpy as np
 import pandas as pd
@@ -361,6 +362,71 @@ class TestConnectivityAndParcellation(unittest.TestCase):
         self.assertEqual(df_clean.shape, (200, 240))
         z_clean, _ = compute_connectivity_vector(sig_clean)
         self.assertGreater(float(np.tanh(z_clean[0])), 0.99)
+
+    def test_extract_cc200_rejects_non_1_to_200_atlas_labels(self):
+        """200 unique positive labels outside 1..200, negative labels, and fractional labels must fail closed."""
+        bold_img, atlas_img = self._build_synthetic_200_parcel_grid(t_vol=60, seed=101)
+        base_atlas = np.asanyarray(atlas_img.dataobj, dtype=np.int32)
+
+        # Case 1: 200 labels shifted to 2..201
+        shifted = np.where(base_atlas > 0, base_atlas + 1, 0).astype(np.int32)
+        with self.assertRaises(ValueError) as ctx_shifted:
+            extract_cc200_timeseries(bold_img, nib.Nifti1Image(shifted, atlas_img.affine))
+        self.assertIn("1..200", str(ctx_shifted.exception))
+
+        # Case 2: 200 labels with gap (200 replaced by 205)
+        gapped = np.where(base_atlas == 200, 205, base_atlas).astype(np.int32)
+        with self.assertRaises(ValueError) as ctx_gapped:
+            extract_cc200_timeseries(bold_img, nib.Nifti1Image(gapped, atlas_img.affine))
+        self.assertIn("1..200", str(ctx_gapped.exception))
+
+        # Case 3: Negative voxel label present alongside 1..200
+        with_neg = base_atlas.copy()
+        bg_coords = np.argwhere(with_neg == 0)[0]
+        with_neg[tuple(bg_coords)] = -1
+        with self.assertRaises(ValueError) as ctx_neg:
+            extract_cc200_timeseries(bold_img, nib.Nifti1Image(with_neg, atlas_img.affine))
+        self.assertIn("negative", str(ctx_neg.exception).lower())
+
+        # Case 4: Non-integer float labels
+        fractional = base_atlas.astype(np.float32)
+        fractional[fractional == 200.0] = 200.5
+        with self.assertRaises(ValueError) as ctx_frac:
+            extract_cc200_timeseries(bold_img, nib.Nifti1Image(fractional, atlas_img.affine))
+        self.assertIn("non-integer", str(ctx_frac.exception).lower())
+
+    def test_extract_cc200_verifies_masker_labels_order(self):
+        """Out-of-order, shifted, or missing masker.labels_ must fail closed; valid 1..200 order succeeds."""
+        bold_img, atlas_img = self._build_synthetic_200_parcel_grid(t_vol=60, seed=102)
+        rng = np.random.default_rng(102)
+        fake_signals = rng.normal(100.0, 1.0, size=(60, 200)).astype(np.float64)
+
+        # Case 1: Swapped ROI order in masker.labels_ (0, 2, 1, 3..200)
+        swapped_labels = [0, 2, 1, *range(3, 201)]
+        mock_masker = mock.MagicMock()
+        mock_masker.labels_ = swapped_labels
+        mock_masker.fit_transform.return_value = fake_signals
+        with mock.patch("src.parcellation.extractor.NiftiLabelsMasker", return_value=mock_masker):
+            with self.assertRaises(ValueError) as ctx_swap:
+                extract_cc200_timeseries(bold_img, atlas_img)
+            self.assertIn("labels_ order mismatch", str(ctx_swap.exception))
+
+        # Case 2: Missing labels_ attribute after fit_transform
+        mock_missing = mock.MagicMock(spec=["fit_transform"])
+        mock_missing.fit_transform.return_value = fake_signals
+        with mock.patch("src.parcellation.extractor.NiftiLabelsMasker", return_value=mock_missing):
+            with self.assertRaises(ValueError) as ctx_missing:
+                extract_cc200_timeseries(bold_img, atlas_img)
+            self.assertIn("labels_", str(ctx_missing.exception))
+
+        # Case 3: Atlas without background 0 (every voxel in 1..200) succeeds cleanly with masker.labels_ == 1..200
+        no_bg_atlas = np.asanyarray(atlas_img.dataobj, dtype=np.int32).copy()
+        no_bg_atlas[no_bg_atlas == 0] = 200
+        df_nobg, sig_nobg = extract_cc200_timeseries(
+            bold_img, nib.Nifti1Image(no_bg_atlas, atlas_img.affine)
+        )
+        self.assertEqual(sig_nobg.shape, (60, 200))
+        np.testing.assert_array_equal(df_nobg["node/volume"].to_numpy(), np.arange(1, 201))
 
 
 if __name__ == "__main__":

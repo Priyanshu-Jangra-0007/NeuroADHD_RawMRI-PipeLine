@@ -155,6 +155,64 @@ def resolve_censor_volumes(
     return censored_sorted, kept_indices
 
 
+def _validate_cc200_atlas_labels(atlas_img: nib.Nifti1Image) -> None:
+    """Require atlas labels to contain integer background 0 and exact ROIs 1..200."""
+    atlas_raw = np.asanyarray(atlas_img.dataobj)
+    if not np.issubdtype(atlas_raw.dtype, np.integer):
+        if not np.all(np.isfinite(atlas_raw)) or not np.all(atlas_raw == np.floor(atlas_raw)):
+            raise ValueError(
+                "CC200 atlas contains non-finite or non-integer voxel labels; "
+                "expected background 0 and exact integer ROI labels 1..200."
+            )
+    atlas_data = atlas_raw.astype(np.int64, copy=False)
+    if np.any(atlas_data < 0):
+        raise ValueError(
+            f"CC200 atlas contains negative label(s) (min={int(atlas_data.min())}); "
+            "expected background 0 and exact integer ROI labels 1..200."
+        )
+    unique_labels = np.unique(atlas_data[atlas_data != 0])
+    if len(unique_labels) != 200:
+        raise ValueError(f"Expected exactly 200 ROIs from CC200 atlas, found {len(unique_labels)}")
+    expected_labels = np.arange(1, 201, dtype=np.int64)
+    if not np.array_equal(unique_labels, expected_labels):
+        missing_labels = np.setdiff1d(expected_labels, unique_labels)
+        unexpected_labels = np.setdiff1d(unique_labels, expected_labels)
+        raise ValueError(
+            "CC200 atlas labels must be exact integers 1..200; "
+            f"missing={missing_labels[:10].tolist()}, unexpected={unexpected_labels[:10].tolist()}."
+        )
+
+
+def _validate_masker_labels_order(masker: NiftiLabelsMasker) -> None:
+    """Verify NiftiLabelsMasker extracted ROIs 1..200 in exact ascending order."""
+    raw_labels = getattr(masker, "labels_", None)
+    if raw_labels is None:
+        raise ValueError("NiftiLabelsMasker did not expose labels_ after fit_transform.")
+
+    parsed_labels: List[int] = []
+    for raw_lbl in raw_labels:
+        if isinstance(raw_lbl, bool):
+            raise ValueError(f"Invalid boolean label {raw_lbl!r} in masker.labels_.")
+        if isinstance(raw_lbl, (int, np.integer)):
+            parsed_labels.append(int(raw_lbl))
+        else:
+            try:
+                float_lbl = float(raw_lbl)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"Invalid non-numeric label {raw_lbl!r} in masker.labels_.") from exc
+            if not np.isfinite(float_lbl) or not float_lbl.is_integer():
+                raise ValueError(f"Non-integer label {raw_lbl!r} in masker.labels_.")
+            parsed_labels.append(int(float_lbl))
+
+    expected_roi_order = list(range(1, 201))
+    # Nilearn >=0.10 includes background_label (0) first when background voxels exist in labels_img
+    if parsed_labels != [0, *expected_roi_order] and parsed_labels != expected_roi_order:
+        raise ValueError(
+            "NiftiLabelsMasker labels_ order mismatch: expected [0, 1..200] or [1..200], "
+            f"got length={len(parsed_labels)} head={parsed_labels[:10]} tail={parsed_labels[-5:]}."
+        )
+
+
 def extract_cc200_timeseries(
     cleaned_bold_img: nib.Nifti1Image,
     atlas_img: nib.Nifti1Image,
@@ -198,11 +256,8 @@ def extract_cc200_timeseries(
             "Cleaned BOLD data must be resampled to the exact CC200 reference grid before extraction."
         )
 
-    # Validate CC200 atlas ROI count upfront to fail closed on empty/incomplete atlases
-    atlas_data = np.asanyarray(atlas_img.dataobj, dtype=np.int32)
-    unique_labels = np.unique(atlas_data[atlas_data > 0])
-    if len(unique_labels) != 200:
-        raise ValueError(f"Expected exactly 200 ROIs from CC200 atlas, found {len(unique_labels)}")
+    # Validate CC200 atlas labels upfront to fail closed on incomplete, negative, fractional, or shifted labels
+    _validate_cc200_atlas_labels(atlas_img)
 
     t_input = int(cleaned_bold_img.shape[3])
     censored_sorted, kept_indices = resolve_censor_volumes(censor_volumes, t_input, min_retained=50)
@@ -212,6 +267,7 @@ def extract_cc200_timeseries(
     # instead of silently triggering internal interpolation
     masker = NiftiLabelsMasker(
         labels_img=atlas_img,
+        background_label=0,
         standardize=None,
         detrend=False,
         resampling_target=None,
@@ -228,6 +284,7 @@ def extract_cc200_timeseries(
         )
     if n_rois != 200:
         raise ValueError(f"Expected exactly 200 ROIs from CC200 atlas, extracted {n_rois}")
+    _validate_masker_labels_order(masker)
 
     if censored_sorted:
         signals = np.asarray(signals_all[kept_indices, :], dtype=signals_all.dtype)
