@@ -10,6 +10,7 @@ import csv
 import json
 import mimetypes
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -622,8 +623,8 @@ class DashboardApplication:
         stages_list = resolved["stages"]
 
         return {
-            "status": "VERIFIED",
-            "badge": "SYNTHETIC PIPELINE VERIFIED",
+            "status": resolved["overall_status"],
+            "badge": resolved["overall_badge"],
             "slice_timing_badge": "SLICE-TIMING CORRECTION VERIFIED — SYNTHETIC ONLY",
             "susceptibility_distortion_badge": "SUSCEPTIBILITY DISTORTION CORRECTION VERIFIED — SYNTHETIC ONLY",
             "defacing_badge": "MRI DEFACING & PRIVACY AUDIT — SYNTHETIC ONLY",
@@ -634,7 +635,7 @@ class DashboardApplication:
                 "real_scan_pipeline_status": "LOCKED (WAITING FOR RESEARCH AUTHORIZATION)",
             },
             "stages_total": 23,
-            "stages_verified": 23,
+            "stages_verified": resolved["stages_verified"],
             "stages_executed": sum(1 for item in stages_list if item["status"] != "NOT_RUN"),
             "stages_passed": sum(1 for item in stages_list if item["status"] in _PASS_STATUSES),
             "stage_status_source": resolved["source"],
@@ -671,7 +672,101 @@ class DashboardApplication:
             "report": validation_report,
         }
 
-    def _latest_run_provenance(self) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+    @staticmethod
+    def _extract_failing_stage(failure_report: Optional[Dict[str, Any]], fallback_error: Optional[str]) -> Optional[int]:
+        texts: List[str] = []
+        if isinstance(failure_report, dict):
+            if failure_report.get("stage"):
+                texts.append(str(failure_report["stage"]))
+            if failure_report.get("error_message"):
+                texts.append(str(failure_report["error_message"]))
+        if fallback_error:
+            texts.append(str(fallback_error))
+
+        for raw in texts:
+            if "initialization" in raw.lower():
+                return 0
+            match = re.search(r"\bStage\s+(\d{1,2})\b", raw, re.IGNORECASE)
+            if match:
+                num = int(match.group(1))
+                if 1 <= num <= len(PIPELINE_STAGE_CATALOG):
+                    return num
+
+        extra_tokens: Tuple[Tuple[int, Tuple[str, ...]], ...] = (
+            (1, ("bids input",)),
+            (2, ("motion parameter",)),
+            (3, ("slice-timing", "slice timing")),
+            (4, ("susceptibility distortion",)),
+            (5, ("motion transform",)),
+            (6, ("functional reference",)),
+            (7, ("defacing",)),
+            (8, ("brain extraction",)),
+            (9, ("bias-field", "bias field")),
+            (10, ("tissue segmentation",)),
+            (11, ("mask erosion",)),
+            (12, ("coregistration",)),
+            (13, ("nonlinear normalization", "syn")),
+            (14, ("composed 4d resampling", "composed pullback")),
+            (15, ("tissue mask resampling", "tissue mask standard")),
+            (16, ("acompcor",)),
+            (17, ("friston-24",)),
+            (18, ("confound matrix",)),
+            (19, ("nuisance regression",)),
+            (20, ("cc200 parcellation", "roi time series")),
+            (21, ("connectivity features", "fisher-z")),
+            (22, ("qc visual", "visual overlay")),
+            (23, ("provenance",)),
+        )
+        for raw in texts:
+            lowered = raw.lower()
+            for stage_num, tokens in extra_tokens:
+                if any(tok in lowered for tok in tokens):
+                    return stage_num
+        return None
+
+    @staticmethod
+    def _read_subject_failure_report(cohort_dir: Path, subject: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        from src.dashboard.service import SUBJECT_ID_RE
+
+        subject_id = str(subject.get("subject_id") or "")
+        if not SUBJECT_ID_RE.fullmatch(subject_id):
+            return None
+        runs_dir = cohort_dir / "runs"
+        subject_dir = runs_dir / subject_id
+        if runs_dir.is_symlink() or not runs_dir.is_dir() or subject_dir.is_symlink() or not subject_dir.is_dir():
+            return None
+        resolved_runs = runs_dir.resolve(strict=True)
+        resolved_subject = subject_dir.resolve(strict=True)
+        try:
+            resolved_subject.relative_to(resolved_runs)
+        except ValueError:
+            return None
+
+        candidates: List[Path] = []
+        failed_dirs = sorted(
+            (p for p in resolved_subject.iterdir() if p.is_dir() and not p.is_symlink() and p.name.startswith("failed_run_")),
+            key=lambda p: p.name,
+            reverse=True,
+        )
+        for fdir in failed_dirs:
+            candidates.append(fdir / "pipeline_failure_report.json")
+            candidates.append(fdir / "run_manifest.json")
+        candidates.append(resolved_subject / "pipeline_failure_report.json")
+
+        for cand in candidates:
+            if cand.is_symlink() or not cand.is_file():
+                continue
+            try:
+                resolved_cand = cand.resolve(strict=True)
+                resolved_cand.relative_to(resolved_subject)
+                data = json.loads(resolved_cand.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if isinstance(data, dict) and (data.get("status") == "FAILED" or "stage" in data or "error_message" in data):
+                return data
+        return None
+
+    def _latest_finished_run(self) -> Optional[Dict[str, Any]]:
         from src.dashboard.service import DashboardDataError, DashboardDataService
 
         service = (
@@ -682,26 +777,72 @@ class DashboardApplication:
         try:
             cohorts = service.list_cohorts()
         except Exception:
-            return None, None
-        for cohort in cohorts:
+            return None
+
+        cohorts_sorted = sorted(
+            cohorts,
+            key=lambda c: (str(c.get("created_utc") or ""), str(c.get("cohort_id") or "")),
+            reverse=True,
+        )
+        in_progress_statuses = {"RUNNING", "STARTING", "INITIALIZED", "UNKNOWN"}
+
+        for cohort in cohorts_sorted:
             cohort_id = cohort.get("cohort_id")
-            if not cohort_id:
+            if not cohort_id or cohort.get("status") in in_progress_statuses:
                 continue
             try:
+                cohort_dir = service._cohort_dir(cohort_id)
                 detail = service.get_cohort(cohort_id)
             except DashboardDataError:
                 continue
-            for subj in detail.get("subjects") or []:
+
+            subjects = detail.get("subjects") or []
+            failed_subjects = [s for s in subjects if s.get("status") in ("FAILED", "TERMINATED")]
+            cohort_failed = detail.get("status") in ("FAILED", "PARTIAL_FAILURE", "TERMINATED") or bool(failed_subjects)
+
+            if cohort_failed:
+                failing_stages: List[int] = []
+                for fsubj in failed_subjects:
+                    report = self._read_subject_failure_report(cohort_dir, fsubj)
+                    f_stage = self._extract_failing_stage(report, fsubj.get("error"))
+                    if f_stage is not None:
+                        failing_stages.append(f_stage)
+                return {
+                    "ref": f"{cohort_id} ({detail.get('status')})",
+                    "failed": True,
+                    "failing_stages": failing_stages,
+                    "provenances": [],
+                }
+
+            provenances: List[Dict[str, Any]] = []
+            for subj in subjects:
                 subject_id = subj.get("subject_id")
                 if subj.get("status") != "SUCCESS" or not subject_id:
                     continue
                 try:
                     prov_path = service._artifact_path(cohort_id, subject_id, "provenance.json")
-                    prov_data = service._json(prov_path)
+                    provenances.append(service._json(prov_path))
                 except DashboardDataError:
-                    continue
-                return f"{cohort_id}/{subject_id}", prov_data
-        return None, None
+                    return {
+                        "ref": f"{cohort_id}/{subject_id} (CORRUPT_OUTPUT)",
+                        "failed": True,
+                        "failing_stages": [],
+                        "provenances": [],
+                    }
+            if not subjects or not provenances:
+                return {
+                    "ref": f"{cohort_id} (EMPTY)",
+                    "failed": True,
+                    "failing_stages": [],
+                    "provenances": [],
+                }
+            return {
+                "ref": cohort_id,
+                "failed": False,
+                "failing_stages": [],
+                "provenances": provenances,
+            }
+        return None
 
     @staticmethod
     def _stage_statuses_from_run(provenance: Dict[str, Any]) -> Dict[int, str]:
@@ -804,15 +945,44 @@ class DashboardApplication:
         step4_report: Optional[Dict[str, Any]],
         step5_report: Optional[Dict[str, Any]],
     ) -> Dict[str, Any]:
-        run_ref, run_prov = self._latest_run_provenance()
-        run_statuses = self._stage_statuses_from_run(run_prov) if run_prov else {}
-        report_statuses = self._stage_statuses_from_reports(validation_report, step4_report, step5_report)
+        latest_run = self._latest_finished_run()
+        run_statuses: Dict[int, str] = {}
+        report_statuses: Dict[int, str] = {}
+        run_failed = False
+
+        if latest_run is not None:
+            run_failed = bool(latest_run["failed"])
+            if run_failed:
+                failing = sorted(set(latest_run["failing_stages"]))
+                positive_failing = [n for n in failing if n >= 1]
+                if positive_failing:
+                    cutoff = positive_failing[0]
+                    for n in range(1, cutoff):
+                        run_statuses[n] = "PASSED"
+                    for n in positive_failing:
+                        run_statuses[n] = "FAILED"
+                # Stages after the earliest failure (or all stages if init/unknown) remain NOT_RUN.
+            else:
+                per_subject = [self._stage_statuses_from_run(p) for p in latest_run["provenances"]]
+                for stage_num, _stage_name, _tokens in PIPELINE_STAGE_CATALOG:
+                    vals = [sub.get(stage_num, "NOT_RUN") for sub in per_subject]
+                    if any(v == "FAILED" or str(v).startswith(("FAILED_", "REJECTED_")) for v in vals):
+                        run_statuses[stage_num] = "FAILED"
+                        run_failed = True
+                    elif all(v == "NOT_RUN" for v in vals):
+                        run_statuses[stage_num] = "NOT_RUN"
+                    elif any(v == "NOT_RUN" for v in vals):
+                        run_statuses[stage_num] = "NOT_RUN"
+                    else:
+                        run_statuses[stage_num] = vals[-1]
+        else:
+            report_statuses = self._stage_statuses_from_reports(validation_report, step4_report, step5_report)
 
         stages: List[Dict[str, Any]] = []
         for stage_num, stage_name, _tokens in PIPELINE_STAGE_CATALOG:
-            if run_statuses.get(stage_num, "NOT_RUN") != "NOT_RUN":
-                st = run_statuses[stage_num]
-                src = "run"
+            if latest_run is not None:
+                st = run_statuses.get(stage_num, "NOT_RUN")
+                src = "run" if st != "NOT_RUN" else "none"
             elif report_statuses.get(stage_num, "NOT_RUN") != "NOT_RUN":
                 st = report_statuses[stage_num]
                 src = "validation_report"
@@ -826,18 +996,40 @@ class DashboardApplication:
                 "source": src,
             })
 
-        sources: List[str] = []
-        if run_ref:
-            sources.append(f"run:{run_ref}")
-        if report_statuses:
-            sources.append("validation_report")
-        source_label = "+".join(sources) if sources else "NOT_RUN"
+        if latest_run is not None:
+            source_label = f"run:{latest_run['ref']}"
+        elif report_statuses:
+            source_label = "validation_report"
+        else:
+            source_label = "NOT_RUN"
 
         stage_map = {item["stage"]: item["status"] for item in stages}
+        has_stage_failure = any(
+            v == "FAILED" or str(v).startswith(("FAILED_", "REJECTED_"))
+            for v in stage_map.values()
+        )
+        stages_verified = sum(
+            1
+            for v in stage_map.values()
+            if v != "NOT_RUN" and v != "FAILED" and not str(v).startswith(("FAILED_", "REJECTED_"))
+        )
+
+        if run_failed or has_stage_failure:
+            overall_status = "FAILED"
+            overall_badge = "SYNTHETIC PIPELINE FAILED"
+        elif stages_verified == 0:
+            overall_status = "NOT_RUN"
+            overall_badge = "SYNTHETIC PIPELINE NOT_RUN"
+        elif stages_verified < len(PIPELINE_STAGE_CATALOG):
+            overall_status = "PARTIAL"
+            overall_badge = "SYNTHETIC PIPELINE PARTIAL"
+        else:
+            overall_status = "VERIFIED"
+            overall_badge = "SYNTHETIC PIPELINE VERIFIED"
 
         def _all_passed(stage_nums: Tuple[int, ...]) -> str:
             vals = [stage_map.get(n, "NOT_RUN") for n in stage_nums]
-            if any(v == "FAILED" or str(v).startswith("REJECTED") for v in vals):
+            if any(v == "FAILED" or str(v).startswith(("FAILED_", "REJECTED_")) for v in vals):
                 return "FAILED"
             if all(v in _PASS_STATUSES for v in vals):
                 return "PASSED"
@@ -845,7 +1037,7 @@ class DashboardApplication:
 
         corr_status = "NOT_RUN"
         det_status = "NOT_RUN"
-        if isinstance(validation_report, dict):
+        if latest_run is None and isinstance(validation_report, dict):
             cr = validation_report.get("correlation_recovery")
             if isinstance(cr, dict):
                 pos_ok = (cr.get("positive_pair") or {}).get("status")
@@ -859,6 +1051,9 @@ class DashboardApplication:
         return {
             "stages": stages,
             "source": source_label,
+            "overall_status": overall_status,
+            "overall_badge": overall_badge,
+            "stages_verified": stages_verified,
             "motion_qc_status": stage_map.get(2, "NOT_RUN"),
             "registration_status": _all_passed((12, 13)),
             "parcellation_status": _all_passed((20, 21)),

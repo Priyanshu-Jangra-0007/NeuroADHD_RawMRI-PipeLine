@@ -774,6 +774,9 @@ async function refreshSelectedCohort() {
     } else {
       state.selectedSubjectId = null;
       clearSubjectView();
+      if (terminal) {
+        await refreshPipelineVerification();
+      }
     }
   } catch (error) {
     showToast(error.message);
@@ -976,33 +979,29 @@ async function refreshPipelineVerification() {
     const isFailStatus = (st) => st === "FAILED" || String(st).startsWith("FAILED_") || String(st).startsWith("REJECTED_");
     const isSkipStatus = (st) => String(st).startsWith("SKIPPED_");
 
-    const runCount = data.stages_executed ?? stages.filter((s) => s.status && s.status !== "NOT_RUN").length;
-    const passedCount = data.stages_passed ?? stages.filter((s) => isPassStatus(s.status)).length;
-    const hasFailure = stages.some((s) => isFailStatus(s.status));
+    const verifiedCount = data.stages_verified ?? stages.filter((s) => isPassStatus(s.status) || isSkipStatus(s.status)).length;
+    const hasFailure = data.status === "FAILED" || stages.some((s) => isFailStatus(s.status));
+    const derivedStatus = data.status || (hasFailure ? "FAILED" : verifiedCount === 0 ? "NOT_RUN" : verifiedCount < totalStages ? "PARTIAL" : "VERIFIED");
 
     if ($("verificationBadge")) {
-      $("verificationBadge").textContent = runCount === 0
-        ? "NOT_RUN (No Run or Report)"
-        : hasFailure
-        ? `STAGE FAILURE (${passedCount}/${totalStages})`
-        : (data.badge || "SYNTHETIC PIPELINE VERIFIED");
+      $("verificationBadge").textContent = data.badge || `SYNTHETIC PIPELINE ${derivedStatus}`;
+      $("verificationBadge").className = derivedStatus === "VERIFIED" ? "auth-approved-badge" : "auth-locked-badge";
     }
     if ($("verifBadgeTop")) {
-      if (runCount === 0) {
-        $("verifBadgeTop").textContent = `NOT_RUN (0/${totalStages})`;
-        $("verifBadgeTop").className = "panel-badge badge-amber";
-      } else if (hasFailure) {
-        $("verifBadgeTop").textContent = `FAILED (${passedCount}/${totalStages})`;
+      $("verifBadgeTop").textContent = `${derivedStatus} (${verifiedCount}/${totalStages})`;
+      if (derivedStatus === "FAILED" || hasFailure) {
         $("verifBadgeTop").className = "panel-badge badge-red";
+      } else if (derivedStatus === "VERIFIED") {
+        $("verifBadgeTop").className = "panel-badge badge-green";
       } else {
-        $("verifBadgeTop").textContent = `${passedCount}/${totalStages} PASSED (${runCount} RUN)`;
-        $("verifBadgeTop").className = passedCount > 0 ? "panel-badge badge-green" : "panel-badge badge-amber";
+        $("verifBadgeTop").className = "panel-badge badge-amber";
       }
     }
     if ($("verifPipelineStatus")) {
-      $("verifPipelineStatus").textContent = runCount === 0
-        ? "NOT_RUN (No run or validation report)"
-        : `${passedCount}/${totalStages} Passed (${runCount} executed · ${data.stage_status_source || "report"})`;
+      const srcSuffix = data.stage_status_source && data.stage_status_source !== "NOT_RUN"
+        ? ` · ${data.stage_status_source}`
+        : "";
+      $("verifPipelineStatus").textContent = `${derivedStatus} (${verifiedCount}/${totalStages} Stages${srcSuffix})`;
     }
     if ($("verifRealDataStatus")) {
       $("verifRealDataStatus").textContent = data.safety_gate?.real_scan_pipeline_status || "LOCKED (Pending Auth)";
