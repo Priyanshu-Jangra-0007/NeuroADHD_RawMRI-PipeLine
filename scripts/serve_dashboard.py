@@ -19,7 +19,7 @@ import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlsplit
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -35,6 +35,34 @@ OUTPUT_ROOT = PROJECT_ROOT / "outputs" / "dashboard_cohorts"
 INTAKE_ROOT = get_data_root()
 RUNNER = PROJECT_ROOT / "scripts" / "run_synthetic_cohort.py"
 MAX_REQUEST_BYTES = 4096
+
+PIPELINE_STAGE_CATALOG: Tuple[Tuple[int, str, Tuple[str, ...]], ...] = (
+    (1, "BIDS Input & Sidecar Metadata Validation", ("bids input",)),
+    (2, "3D Rigid Motion Parameter Estimation (Raw Uncorrected BOLD)", ("rigid motion parameter",)),
+    (3, "Metadata-Driven Slice-Timing Correction (DEC-STC-01)", ("slice-timing correction",)),
+    (4, "B0 Susceptibility Distortion Correction (DEC-SDC-02)", ("susceptibility distortion correction",)),
+    (5, "Motion Transform (+ Optional SDC) Application (Native Reference Series)", ("motion transform",)),
+    (6, "Functional Reference Generation", ("functional reference",)),
+    (7, "Anatomical MRI Defacing & Metadata De-Identification (DEC-DEF-03)", ("defacing",)),
+    (8, "Anatomical Brain Extraction (Median Otsu)", ("brain extraction",)),
+    (9, "Log-Polynomial Bias-Field Correction", ("bias-field",)),
+    (10, "Tissue Segmentation (CSF, GM, WM Probabilities)", ("tissue segmentation",)),
+    (11, "Morphological Mask Erosion & Geometry Verification", ("mask erosion",)),
+    (12, "EPI-to-T1w Rigid Coregistration", ("coregistration",)),
+    (13, "T1w-to-MNI SyN Nonlinear Normalization", ("syn nonlinear",)),
+    (14, "Composed Pullback Resampling (Motion + SDC + Coreg + SyN on STC BOLD)", ("composed pullback resampling",)),
+    (15, "Tissue Mask Standard Grid Resampling", ("tissue mask standard grid",)),
+    (16, "aCompCor Physiological Noise Extraction (5 Components)", ("acompcor",)),
+    (17, "Friston-24 Motion Regressor Expansion", ("friston-24",)),
+    (18, "Confound Matrix Assembly & Collinearity Check", ("confound matrix",)),
+    (19, "Simultaneous Nuisance Regression & Bandpass", ("nuisance regression",)),
+    (20, "CC200 ROI Time Series Extraction (200 Parcels)", ("roi time series",)),
+    (21, "Pairwise Fisher-z Connectivity Vector (19,900 Edges)", ("fisher-z connectivity",)),
+    (22, "Quality Control Visual Overlay Generation (4 Overlays)", ("visual overlay",)),
+    (23, "Schema-Compliant Provenance JSON & Privacy Audit", ("provenance",)),
+)
+
+_PASS_STATUSES = frozenset({"PASSED", "APPLIED", "VERIFIED", "COMPLETE"})
 
 
 class DashboardApplication:
@@ -337,13 +365,13 @@ class DashboardApplication:
                 validation_report = None
 
         step4_report = None
-        step4_candidates = [
-            Path(os.environ["NEUROADHD_STEP4_ROOT"]) / "step4_slice_timing_validation_report.json"
-            if os.environ.get("NEUROADHD_STEP4_ROOT")
-            else None,
-            PROJECT_ROOT.parent / "NeuroADHD_Step4_Synthetic" / "step4_slice_timing_validation_report.json",
-            PROJECT_ROOT / "outputs" / "step4_validation" / "step4_slice_timing_validation_report.json",
-        ]
+        if os.environ.get("NEUROADHD_STEP4_ROOT"):
+            step4_candidates = [Path(os.environ["NEUROADHD_STEP4_ROOT"]) / "step4_slice_timing_validation_report.json"]
+        else:
+            step4_candidates = [
+                PROJECT_ROOT.parent / "NeuroADHD_Step4_Synthetic" / "step4_slice_timing_validation_report.json",
+                PROJECT_ROOT / "outputs" / "step4_validation" / "step4_slice_timing_validation_report.json",
+            ]
         for cand in step4_candidates:
             if cand is not None and cand.is_file():
                 try:
@@ -354,13 +382,13 @@ class DashboardApplication:
                     step4_report = None
 
         step5_report = None
-        step5_candidates = [
-            Path(os.environ["NEUROADHD_STEP5_ROOT"]) / "step5_sdc_validation_report.json"
-            if os.environ.get("NEUROADHD_STEP5_ROOT")
-            else None,
-            PROJECT_ROOT.parent / "NeuroADHD_Step5_Synthetic" / "step5_sdc_validation_report.json",
-            PROJECT_ROOT / "outputs" / "step5_validation" / "step5_sdc_validation_report.json",
-        ]
+        if os.environ.get("NEUROADHD_STEP5_ROOT"):
+            step5_candidates = [Path(os.environ["NEUROADHD_STEP5_ROOT"]) / "step5_sdc_validation_report.json"]
+        else:
+            step5_candidates = [
+                PROJECT_ROOT.parent / "NeuroADHD_Step5_Synthetic" / "step5_sdc_validation_report.json",
+                PROJECT_ROOT / "outputs" / "step5_validation" / "step5_sdc_validation_report.json",
+            ]
         for cand in step5_candidates:
             if cand is not None and cand.is_file():
                 try:
@@ -586,6 +614,13 @@ class DashboardApplication:
             "real_data_authorization_status": real_auth_summary,
         }
 
+        resolved = self._resolve_verification_state(
+            validation_report=validation_report,
+            step4_report=step4_report,
+            step5_report=step5_report,
+        )
+        stages_list = resolved["stages"]
+
         return {
             "status": "VERIFIED",
             "badge": "SYNTHETIC PIPELINE VERIFIED",
@@ -600,61 +635,235 @@ class DashboardApplication:
             },
             "stages_total": 23,
             "stages_verified": 23,
-            "stages": [
-                {"stage": 1, "name": "BIDS Input & Sidecar Metadata Validation", "status": "PASSED"},
-                {"stage": 2, "name": "3D Rigid Motion Parameter Estimation (Raw Uncorrected BOLD)", "status": "PASSED"},
-                {"stage": 3, "name": "Metadata-Driven Slice-Timing Correction (DEC-STC-01)", "status": "PASSED"},
-                {"stage": 4, "name": "B0 Susceptibility Distortion Correction (DEC-SDC-02)", "status": "PASSED"},
-                {"stage": 5, "name": "Motion Transform (+ Optional SDC) Application (Native Reference Series)", "status": "PASSED"},
-                {"stage": 6, "name": "Functional Reference Generation", "status": "PASSED"},
-                {"stage": 7, "name": "Anatomical MRI Defacing & Metadata De-Identification (DEC-DEF-03)", "status": "PASSED"},
-                {"stage": 8, "name": "Anatomical Brain Extraction (Median Otsu)", "status": "PASSED"},
-                {"stage": 9, "name": "Log-Polynomial Bias-Field Correction", "status": "PASSED"},
-                {"stage": 10, "name": "Tissue Segmentation (CSF, GM, WM Probabilities)", "status": "PASSED"},
-                {"stage": 11, "name": "Morphological Mask Erosion & Geometry Verification", "status": "PASSED"},
-                {"stage": 12, "name": "EPI-to-T1w Rigid Coregistration", "status": "PASSED"},
-                {"stage": 13, "name": "T1w-to-MNI SyN Nonlinear Normalization", "status": "PASSED"},
-                {"stage": 14, "name": "Composed Pullback Resampling (Motion + SDC + Coreg + SyN on STC BOLD)", "status": "PASSED"},
-                {"stage": 15, "name": "Tissue Mask Standard Grid Resampling", "status": "PASSED"},
-                {"stage": 16, "name": "aCompCor Physiological Noise Extraction (5 Components)", "status": "PASSED"},
-                {"stage": 17, "name": "Friston-24 Motion Regressor Expansion", "status": "PASSED"},
-                {"stage": 18, "name": "Confound Matrix Assembly & Collinearity Check", "status": "PASSED"},
-                {"stage": 19, "name": "Simultaneous Nuisance Regression & Bandpass", "status": "PASSED"},
-                {"stage": 20, "name": "CC200 ROI Time Series Extraction (200 Parcels)", "status": "PASSED"},
-                {"stage": 21, "name": "Pairwise Fisher-z Connectivity Vector (19,900 Edges)", "status": "PASSED"},
-                {"stage": 22, "name": "Quality Control Visual Overlay Generation (4 Overlays)", "status": "PASSED"},
-                {"stage": 23, "name": "Schema-Compliant Provenance JSON & Privacy Audit", "status": "PASSED"},
-            ],
+            "stages_executed": sum(1 for item in stages_list if item["status"] != "NOT_RUN"),
+            "stages_passed": sum(1 for item in stages_list if item["status"] in _PASS_STATUSES),
+            "stage_status_source": resolved["source"],
+            "stages": stages_list,
             "slice_timing": slice_timing_summary,
             "susceptibility_distortion": susceptibility_distortion_summary,
             "defacing": defacing_summary,
             "motion_qc": {
                 "method": "Power et al. (2012) Framewise Displacement",
                 "radius_mm": 50.0,
-                "status": "PASSED",
+                "status": resolved["motion_qc_status"],
             },
             "registration": {
                 "epi_to_t1w": "3D Rigid Body (Mutual Information)",
                 "t1w_to_mni": "Symmetric Diffeomorphic Registration (SyN) + CCMetric",
-                "status": "PASSED",
+                "status": resolved["registration_status"],
             },
             "parcellation": {
                 "atlas": "Craddock CC200 (Authentic SHA-256 9467afce...)",
                 "rois": 200,
                 "edges": 19900,
-                "status": "PASSED",
+                "status": resolved["parcellation_status"],
             },
             "correlation_recovery": {
                 "positive_pair": "Parcel 12 & 45 (Injected > 0.75, Recovered > 0.70)",
                 "negative_pair": "Parcel 70 & 85 (Injected < -0.70, Recovered < -0.65)",
-                "status": "PASSED",
+                "status": resolved["correlation_recovery_status"],
             },
             "determinism": {
                 "tolerance": 1e-7,
                 "max_diff": "< 1e-7",
-                "status": "PASSED",
+                "status": resolved["determinism_status"],
             },
             "report": validation_report,
+        }
+
+    def _latest_run_provenance(self) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+        from src.dashboard.service import DashboardDataError, DashboardDataService
+
+        service = (
+            DashboardDataService(OUTPUT_ROOT)
+            if Path(OUTPUT_ROOT).expanduser().resolve() != self.service.output_root
+            else self.service
+        )
+        try:
+            cohorts = service.list_cohorts()
+        except Exception:
+            return None, None
+        for cohort in cohorts:
+            cohort_id = cohort.get("cohort_id")
+            if not cohort_id:
+                continue
+            try:
+                detail = service.get_cohort(cohort_id)
+            except DashboardDataError:
+                continue
+            for subj in detail.get("subjects") or []:
+                subject_id = subj.get("subject_id")
+                if subj.get("status") != "SUCCESS" or not subject_id:
+                    continue
+                try:
+                    prov_path = service._artifact_path(cohort_id, subject_id, "provenance.json")
+                    prov_data = service._json(prov_path)
+                except DashboardDataError:
+                    continue
+                return f"{cohort_id}/{subject_id}", prov_data
+        return None, None
+
+    @staticmethod
+    def _stage_statuses_from_run(provenance: Dict[str, Any]) -> Dict[int, str]:
+        gates = provenance.get("validation_gates") or {}
+        artifacts = provenance.get("output_artifacts") or {}
+
+        def _gate(name: str) -> Optional[str]:
+            entry = gates.get(name)
+            if isinstance(entry, dict) and entry.get("status"):
+                return str(entry["status"])
+            return None
+
+        motion_present = isinstance(provenance.get("motion_estimation"), dict) and "mean_fd_mm" in provenance["motion_estimation"]
+        gate4 = _gate("gate4_spatial_alignment")
+        gate5 = _gate("gate5_roi_coverage")
+        gate6 = _gate("gate6_feature_schema_conformance")
+        stc_status = str((provenance.get("slice_timing_correction") or {}).get("status") or "NOT_RUN")
+        sdc_status = str((provenance.get("susceptibility_distortion_correction") or {}).get("status") or "NOT_RUN")
+        defacing_status = str((provenance.get("defacing") or {}).get("status") or "NOT_RUN")
+        confounds_ok = "PASSED" if (gate5 == "PASSED" and "confounds_tsv" in artifacts) else (gate5 or "NOT_RUN")
+        qc_ok = "PASSED" if all(
+            key in artifacts
+            for key in ("qc_coreg_png", "qc_norm_png", "qc_tissue_png", "qc_parcellation_png")
+        ) else "NOT_RUN"
+        gate_values = [g.get("status") for g in gates.values() if isinstance(g, dict)]
+        if any(val == "FAILED" for val in gate_values):
+            prov_status = "FAILED"
+        elif gate_values:
+            prov_status = "PASSED"
+        else:
+            prov_status = "NOT_RUN"
+
+        statuses: Dict[int, str] = {
+            1: _gate("gate2_bids_input") or "NOT_RUN",
+            2: "PASSED" if motion_present else "NOT_RUN",
+            3: stc_status,
+            4: sdc_status,
+            5: gate4 or ("PASSED" if motion_present and "qc_coreg_png" in artifacts else "NOT_RUN"),
+            6: gate4 or "NOT_RUN",
+            7: defacing_status,
+            14: gate4 or "NOT_RUN",
+            15: gate4 or "NOT_RUN",
+            20: gate5 or "NOT_RUN",
+            21: gate6 or "NOT_RUN",
+            22: qc_ok,
+            23: prov_status,
+        }
+        for stage_num in range(8, 14):
+            statuses[stage_num] = gate4 or "NOT_RUN"
+        for stage_num in range(16, 20):
+            statuses[stage_num] = confounds_ok
+        return statuses
+
+    @staticmethod
+    def _stage_statuses_from_reports(
+        validation_report: Optional[Dict[str, Any]],
+        step4_report: Optional[Dict[str, Any]],
+        step5_report: Optional[Dict[str, Any]],
+    ) -> Dict[int, str]:
+        statuses: Dict[int, str] = {}
+        if isinstance(validation_report, dict):
+            raw_stages = validation_report.get("stages")
+            if isinstance(raw_stages, list):
+                if len(raw_stages) == len(PIPELINE_STAGE_CATALOG):
+                    for entry in raw_stages:
+                        if not isinstance(entry, dict):
+                            continue
+                        num = entry.get("stage") if entry.get("stage") is not None else entry.get("stage_num")
+                        if isinstance(num, int) and 1 <= num <= len(PIPELINE_STAGE_CATALOG) and entry.get("status"):
+                            statuses[num] = str(entry["status"])
+                else:
+                    for entry in raw_stages:
+                        if not isinstance(entry, dict) or not entry.get("status"):
+                            continue
+                        entry_name = str(entry.get("name", "")).lower()
+                        for stage_num, _canon_name, tokens in PIPELINE_STAGE_CATALOG:
+                            if any(tok in entry_name for tok in tokens):
+                                statuses[stage_num] = str(entry["status"])
+                                break
+            stc_rep = validation_report.get("slice_timing_correction")
+            if isinstance(stc_rep, dict) and stc_rep.get("status"):
+                statuses[3] = str(stc_rep["status"])
+            sdc_rep = validation_report.get("susceptibility_distortion_correction")
+            if isinstance(sdc_rep, dict) and sdc_rep.get("status"):
+                statuses[4] = str(sdc_rep["status"])
+
+        if isinstance(step4_report, dict) and step4_report.get("status"):
+            statuses[3] = "APPLIED" if step4_report.get("status") == "VERIFIED" else str(step4_report["status"])
+
+        if isinstance(step5_report, dict) and isinstance(step5_report.get("e2e_direct_fieldmap"), dict):
+            s5_sdc = step5_report["e2e_direct_fieldmap"].get("sdc_provenance") or {}
+            if s5_sdc.get("status"):
+                statuses[4] = str(s5_sdc["status"])
+
+        return statuses
+
+    def _resolve_verification_state(
+        self,
+        validation_report: Optional[Dict[str, Any]],
+        step4_report: Optional[Dict[str, Any]],
+        step5_report: Optional[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        run_ref, run_prov = self._latest_run_provenance()
+        run_statuses = self._stage_statuses_from_run(run_prov) if run_prov else {}
+        report_statuses = self._stage_statuses_from_reports(validation_report, step4_report, step5_report)
+
+        stages: List[Dict[str, Any]] = []
+        for stage_num, stage_name, _tokens in PIPELINE_STAGE_CATALOG:
+            if run_statuses.get(stage_num, "NOT_RUN") != "NOT_RUN":
+                st = run_statuses[stage_num]
+                src = "run"
+            elif report_statuses.get(stage_num, "NOT_RUN") != "NOT_RUN":
+                st = report_statuses[stage_num]
+                src = "validation_report"
+            else:
+                st = "NOT_RUN"
+                src = "none"
+            stages.append({
+                "stage": stage_num,
+                "name": stage_name,
+                "status": st,
+                "source": src,
+            })
+
+        sources: List[str] = []
+        if run_ref:
+            sources.append(f"run:{run_ref}")
+        if report_statuses:
+            sources.append("validation_report")
+        source_label = "+".join(sources) if sources else "NOT_RUN"
+
+        stage_map = {item["stage"]: item["status"] for item in stages}
+
+        def _all_passed(stage_nums: Tuple[int, ...]) -> str:
+            vals = [stage_map.get(n, "NOT_RUN") for n in stage_nums]
+            if any(v == "FAILED" or str(v).startswith("REJECTED") for v in vals):
+                return "FAILED"
+            if all(v in _PASS_STATUSES for v in vals):
+                return "PASSED"
+            return "NOT_RUN"
+
+        corr_status = "NOT_RUN"
+        det_status = "NOT_RUN"
+        if isinstance(validation_report, dict):
+            cr = validation_report.get("correlation_recovery")
+            if isinstance(cr, dict):
+                pos_ok = (cr.get("positive_pair") or {}).get("status")
+                neg_ok = (cr.get("negative_pair") or {}).get("status")
+                if pos_ok and neg_ok:
+                    corr_status = "PASSED" if pos_ok == "PASSED" and neg_ok == "PASSED" else "FAILED"
+            det = validation_report.get("determinism")
+            if isinstance(det, dict) and det.get("deterministic_equality"):
+                det_status = str(det["deterministic_equality"])
+
+        return {
+            "stages": stages,
+            "source": source_label,
+            "motion_qc_status": stage_map.get(2, "NOT_RUN"),
+            "registration_status": _all_passed((12, 13)),
+            "parcellation_status": _all_passed((20, 21)),
+            "correlation_recovery_status": corr_status,
+            "determinism_status": det_status,
         }
 
     def _get_pid_start_marker(self, pid: int) -> Optional[str]:

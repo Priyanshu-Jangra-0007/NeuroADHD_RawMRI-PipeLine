@@ -769,6 +769,7 @@ async function refreshSelectedCohort() {
       if (state.selectedSubjectId !== chosen || state.lastDetailRun !== state.selectedRunId) {
         state.lastDetailRun = state.selectedRunId;
         await loadSubject(chosen);
+        await refreshPipelineVerification();
       }
     } else {
       state.selectedSubjectId = null;
@@ -969,13 +970,39 @@ async function refreshPilotReadiness() {
 async function refreshPipelineVerification() {
   try {
     const data = await api("/api/pipeline/verification");
-    if ($("verificationBadge")) $("verificationBadge").textContent = data.badge || data.status || "VERIFIED";
+    const stages = Array.isArray(data.stages) ? data.stages : [];
+    const totalStages = data.stages_total ?? 23;
+    const isPassStatus = (st) => st === "VERIFIED" || st === "PASSED" || st === "APPLIED" || st === "COMPLETE";
+    const isFailStatus = (st) => st === "FAILED" || String(st).startsWith("FAILED_") || String(st).startsWith("REJECTED_");
+    const isSkipStatus = (st) => String(st).startsWith("SKIPPED_");
+
+    const runCount = data.stages_executed ?? stages.filter((s) => s.status && s.status !== "NOT_RUN").length;
+    const passedCount = data.stages_passed ?? stages.filter((s) => isPassStatus(s.status)).length;
+    const hasFailure = stages.some((s) => isFailStatus(s.status));
+
+    if ($("verificationBadge")) {
+      $("verificationBadge").textContent = runCount === 0
+        ? "NOT_RUN (No Run or Report)"
+        : hasFailure
+        ? `STAGE FAILURE (${passedCount}/${totalStages})`
+        : (data.badge || "SYNTHETIC PIPELINE VERIFIED");
+    }
     if ($("verifBadgeTop")) {
-      $("verifBadgeTop").textContent = `${data.badge || "SYNTHETIC VERIFIED"} (${data.stages_verified ?? 0}/${data.stages_total ?? 0})`;
-      $("verifBadgeTop").className = data.status === "VERIFIED" ? "panel-badge badge-green" : "panel-badge badge-amber";
+      if (runCount === 0) {
+        $("verifBadgeTop").textContent = `NOT_RUN (0/${totalStages})`;
+        $("verifBadgeTop").className = "panel-badge badge-amber";
+      } else if (hasFailure) {
+        $("verifBadgeTop").textContent = `FAILED (${passedCount}/${totalStages})`;
+        $("verifBadgeTop").className = "panel-badge badge-red";
+      } else {
+        $("verifBadgeTop").textContent = `${passedCount}/${totalStages} PASSED (${runCount} RUN)`;
+        $("verifBadgeTop").className = passedCount > 0 ? "panel-badge badge-green" : "panel-badge badge-amber";
+      }
     }
     if ($("verifPipelineStatus")) {
-      $("verifPipelineStatus").textContent = `${data.status || "VERIFIED"} (${data.stages_verified}/${data.stages_total} Stages)`;
+      $("verifPipelineStatus").textContent = runCount === 0
+        ? "NOT_RUN (No run or validation report)"
+        : `${passedCount}/${totalStages} Passed (${runCount} executed · ${data.stage_status_source || "report"})`;
     }
     if ($("verifRealDataStatus")) {
       $("verifRealDataStatus").textContent = data.safety_gate?.real_scan_pipeline_status || "LOCKED (Pending Auth)";
@@ -996,12 +1023,16 @@ async function refreshPipelineVerification() {
     const stagesWrap = $("stageListWrap");
     if (stagesWrap && Array.isArray(data.stages)) {
       stagesWrap.innerHTML = data.stages.map((s) => {
-        const isDone = s.status === "VERIFIED" || s.status === "PASSED" || s.status === "COMPLETE";
-        return `<div class="stage-item ${isDone ? "completed" : ""}">
+        const st = String(s.status || "NOT_RUN");
+        let itemClass = "not-run";
+        if (isPassStatus(st)) itemClass = "completed";
+        else if (isFailStatus(st)) itemClass = "failed";
+        else if (isSkipStatus(st)) itemClass = "skipped";
+        return `<div class="stage-item ${itemClass}">
           <span class="stage-dot"></span>
           <span class="stage-num">${String(s.stage).padStart(2, "0")}</span>
           <span class="stage-title">${escapeHtml(s.name)}</span>
-          <span class="stage-status-lbl">${escapeHtml(s.status)}</span>
+          <span class="stage-status-lbl">${escapeHtml(st)}</span>
         </div>`;
       }).join("");
     }
@@ -1014,6 +1045,10 @@ async function refreshPipelineVerification() {
       if ($("verifCorrNeg")) {
         $("verifCorrNeg").textContent = `r = ${cr.negative_pair.recovered_pearson_r.toFixed(4)} (Target < -0.65)`;
       }
+    } else {
+      const corrFallback = data.correlation_recovery?.status || "NOT_RUN";
+      if ($("verifCorrPos")) $("verifCorrPos").textContent = corrFallback;
+      if ($("verifCorrNeg")) $("verifCorrNeg").textContent = corrFallback;
     }
 
     const stc = data.slice_timing;
