@@ -85,7 +85,6 @@ QC_METRIC_INTERPRETATION: Dict[str, Any] = {
 APPLIED_SDC_STATUSES = frozenset({
     SDC_STATUS_APPLIED_PEPOLAR_TOPUP,
     SDC_STATUS_APPLIED_DIRECT_FIELDMAP,
-    SDC_STATUS_APPLIED_PHASEDIFF,
 })
 
 SDC_METHOD_PEPOLAR_TOPUP = "PEPOLAR_TOPUP"
@@ -1223,10 +1222,13 @@ def resolve_sdc_method(
             }
         return {
             "method": SDC_METHOD_PHASE_DIFFERENCE,
-            "expected_status": SDC_STATUS_APPLIED_PHASEDIFF,
-            "ready_to_apply": True,
+            "expected_status": SDC_STATUS_SKIPPED_UNSUPPORTED_METHOD,
+            "ready_to_apply": False,
             "missing_tools": [],
-            "reason": None,
+            "reason": (
+                "Phase-difference B0 fieldmap unwrapping via prelude/fugue is not implemented yet; "
+                "skipping SDC honestly with corrected=False and preserving original BOLD geometry."
+            ),
         }
 
     return {
@@ -1874,6 +1876,20 @@ def estimate_susceptibility_field(
         warnings=list(discovery.get("warnings", [])) + list(validation.get("warnings", [])),
         reason=method_plan.get("reason"),
     )
+
+    if method == SDC_METHOD_PHASE_DIFFERENCE or result.status == SDC_STATUS_APPLIED_PHASEDIFF:
+        # Defense-in-depth: never claim APPLIED_PHASEDIFF while phase unwrapping is unimplemented
+        if result.status == SDC_STATUS_APPLIED_PHASEDIFF or result.status in APPLIED_SDC_STATUSES:
+            result.status = SDC_STATUS_SKIPPED_UNSUPPORTED_METHOD
+        result.corrected = False
+        if not result.reason:
+            result.reason = (
+                "Phase-difference B0 fieldmap unwrapping via prelude/fugue is not implemented yet; "
+                "skipping SDC honestly with corrected=False."
+            )
+        if strict_sdc:
+            raise SDCError(result.reason)
+        return result
 
     bold_data4d = np.asanyarray(bold_image.dataobj, dtype=np.float32)
     bold_shape = tuple(int(x) for x in bold_data4d.shape[:3])
