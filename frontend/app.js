@@ -1,26 +1,59 @@
+"use strict";
+
 const state = {
+  backendConnected: false,
   health: null,
   runs: [],
   selectedRunId: null,
   selectedSubjectId: null,
+  selectedSubjectDetail: null,
+  connectivityMatrix: null,
+  selectedRois: { roiA: null, roiB: null },
   refreshTimer: null,
   loadingSubject: false,
   toastTimer: null,
+  currentDicomSessionId: null,
+  lastDetailRun: null,
+  initialized: false,
 };
 
-const $ = (id) => document.getElementById(id);
+const $ = (id) => (typeof document !== "undefined" ? document.getElementById(id) : null);
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  }[ch]));
+}
 
 async function api(url, options = {}) {
+  if (typeof fetch !== "function") {
+    throw new Error("Backend not connected");
+  }
   const response = await fetch(url, { cache: "no-store", ...options });
-  const payload = response.headers.get("content-type")?.includes("application/json")
-    ? await response.json()
-    : await response.blob();
-  if (!response.ok) throw new Error(payload?.error || `Request failed (${response.status})`);
-  return payload;
+  const contentType = response.headers?.get("content-type") || "";
+  if (contentType.includes("application/json")) {
+    const payload = await response.json();
+    if (!response.ok) {
+      throw new Error(payload?.error || `Request failed (${response.status})`);
+    }
+    return payload;
+  }
+  if (!response.ok) {
+    throw new Error(`Request failed (${response.status})`);
+  }
+  if (url.startsWith("/api/")) {
+    throw new Error("Backend not connected (unexpected non-JSON response)");
+  }
+  return response.blob();
 }
 
 function showToast(message) {
   const el = $("toast");
+  if (!el) return;
   el.textContent = message;
   el.classList.add("show");
   clearTimeout(state.toastTimer);
@@ -30,7 +63,7 @@ function showToast(message) {
 function fmtDate(value) {
   if (!value) return "—";
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? value : d.toLocaleString();
+  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString();
 }
 
 function statusClass(status) {
@@ -41,10 +74,207 @@ function statusClass(status) {
   return "status-other";
 }
 
+function switchView(tabName) {
+  if (typeof document === "undefined") return;
+  document.querySelectorAll(".tab-content").forEach((el) => el.classList.remove("active"));
+  document.querySelectorAll(".view-tab[data-switch-tab]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.switchTab === tabName);
+  });
+  const targetTab = $(`tab-${tabName}`);
+  if (targetTab) targetTab.classList.add("active");
+}
+
+function setNav(activeLink) {
+  if (typeof document === "undefined" || !activeLink) return;
+  document.querySelectorAll(".wb-nav-item").forEach((item) => item.classList.remove("active"));
+  activeLink.classList.add("active");
+}
+
+function setMetric(id, value, suffix = "") {
+  const el = $(id);
+  if (!el) return;
+  el.textContent = value === null || value === undefined ? "—" : `${value}${suffix}`;
+}
+
+function drawEmptyCanvas(canvas, message) {
+  if (!canvas || typeof canvas.getContext !== "function") return;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const width = canvas.width || 400;
+  const height = canvas.height || 160;
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = "#f7f9fc";
+  ctx.fillRect(0, 0, width, height);
+  ctx.strokeStyle = "#d9e2ec";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(1, 1, Math.max(0, width - 2), Math.max(0, height - 2));
+  ctx.fillStyle = "#60738c";
+  ctx.font = "12px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(message, width / 2, height / 2);
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+}
+
+function clearConnectomeAndTimeseries(emptyMsg = "No connectivity matrix loaded") {
+  state.connectivityMatrix = null;
+  state.selectedRois = { roiA: null, roiB: null };
+  if ($("matrixRange")) $("matrixRange").textContent = "No connectivity matrix loaded";
+  if ($("inspectPairText")) $("inspectPairText").textContent = "No connectivity data loaded";
+  if ($("inspectValText")) $("inspectValText").textContent = "—";
+  if ($("roiSelect")) $("roiSelect").disabled = true;
+  if ($("timeseriesNote")) {
+    $("timeseriesNote").textContent = "No ROI time series loaded. Run or select a synthetic cohort and click any matrix cell or pick an ROI.";
+  }
+  drawEmptyCanvas($("heatmapCanvas"), emptyMsg);
+  drawEmptyCanvas($("timeseriesCanvas"), "No ROI time series loaded");
+}
+
+function clearSubjectView() {
+  state.selectedSubjectDetail = null;
+  ["metricRuntime", "metricPeakMem", "metricMeanFd", "metricMaxFd"].forEach((id) => setMetric(id, null));
+  if ($("fdSummaryText")) $("fdSummaryText").textContent = "—";
+  if ($("qcStudioBadge")) {
+    $("qcStudioBadge").textContent = "NO DATA";
+    $("qcStudioBadge").className = "panel-badge badge-amber";
+  }
+  if ($("qcFacts")) {
+    $("qcFacts").innerHTML = '<div class="qc-empty-state">No subject QC facts loaded. Select a completed synthetic subject to inspect preprocessing metrics.</div>';
+  }
+  if ($("qcImages")) {
+    $("qcImages").innerHTML = '<div class="qc-empty-state">No QC PNG artifacts loaded. Generated overlays appear here when a backend subject finishes.</div>';
+  }
+  drawEmptyCanvas($("fdChart"), "No Framewise Displacement series loaded");
+  clearConnectomeAndTimeseries();
+  renderModel(null);
+}
+
+function setOfflineState(reason = "Backend not connected") {
+  state.backendConnected = false;
+  state.health = null;
+  state.runs = [];
+  state.selectedRunId = null;
+  state.selectedSubjectId = null;
+  state.lastDetailRun = null;
+
+  if (state.refreshTimer) {
+    clearInterval(state.refreshTimer);
+    state.refreshTimer = null;
+  }
+
+  if ($("backendOfflineBanner")) $("backendOfflineBanner").classList.remove("is-hidden");
+  if ($("serverStatus")) $("serverStatus").textContent = "Backend not connected";
+  if ($("serverPill")) {
+    $("serverPill").classList.remove("is-online");
+    $("serverPill").classList.add("is-offline");
+  }
+  if ($("serverDot")) {
+    $("serverDot").classList.remove("is-pending");
+    $("serverDot").classList.add("is-offline");
+  }
+  if ($("modeCard")) $("modeCard").classList.add("is-offline");
+  if ($("modeDot")) {
+    $("modeDot").classList.remove("is-pending");
+    $("modeDot").classList.add("is-offline");
+  }
+  if ($("modeTitle")) $("modeTitle").textContent = "Backend not connected";
+  if ($("modeSub")) $("modeSub").textContent = reason;
+
+  if ($("btnRunPipeline")) $("btnRunPipeline").disabled = true;
+  if ($("modelInference")) {
+    $("modelInference").checked = false;
+    $("modelInference").disabled = true;
+  }
+  if ($("modelAvailability")) $("modelAvailability").textContent = "Backend not connected — model availability unknown.";
+  if ($("viewRunLog")) $("viewRunLog").disabled = true;
+  if ($("subjectSelect")) {
+    $("subjectSelect").innerHTML = '<option value="">No subject loaded</option>';
+    $("subjectSelect").disabled = true;
+  }
+
+  if ($("kpiRuns")) $("kpiRuns").textContent = "—";
+  if ($("kpiRunsDesc")) $("kpiRunsDesc").textContent = "Backend not connected";
+  if ($("kpiSubjects")) $("kpiSubjects").textContent = "—";
+  if ($("kpiSubjectsDesc")) $("kpiSubjectsDesc").textContent = "Backend not connected";
+  if ($("kpiAtlasFeatures")) $("kpiAtlasFeatures").textContent = "—";
+  if ($("kpiAtlasDesc")) $("kpiAtlasDesc").textContent = "Backend not connected";
+  if ($("kpiAuthStatus")) $("kpiAuthStatus").textContent = "—";
+  if ($("kpiAuthDesc")) $("kpiAuthDesc").textContent = "Backend not connected";
+
+  if ($("selectedRunTitle")) $("selectedRunTitle").textContent = "Quality Control Studio — Backend not connected";
+  if ($("selectedRunSub")) $("selectedRunSub").textContent = "Connect to scripts/serve_dashboard.py to inspect synthetic cohort runs.";
+  if ($("verifBadgeTop")) {
+    $("verifBadgeTop").textContent = "BACKEND NOT CONNECTED";
+    $("verifBadgeTop").className = "panel-badge badge-amber";
+  }
+  if ($("stageListWrap")) {
+    $("stageListWrap").innerHTML = '<div class="empty-cell">Backend not connected. Stage verification requires the Python dashboard server.</div>';
+  }
+  if ($("runsBody")) {
+    $("runsBody").innerHTML = '<tr><td colspan="5" class="empty-cell">Backend not connected. No results available.</td></tr>';
+  }
+  if ($("pilotPersistentWarning")) {
+    $("pilotPersistentWarning").textContent = "REAL-DATA PILOT BLOCKED — INSTITUTIONAL AUTHORIZATION NOT GRANTED";
+  }
+  if ($("authBadge")) $("authBadge").textContent = "BACKEND NOT CONNECTED";
+  if ($("verificationBadge")) $("verificationBadge").textContent = "BACKEND NOT CONNECTED";
+
+  clearSubjectView();
+}
+
+function setOnlineState(health) {
+  state.backendConnected = true;
+  state.health = health;
+
+  if ($("backendOfflineBanner")) $("backendOfflineBanner").classList.add("is-hidden");
+  if ($("serverPill")) {
+    $("serverPill").classList.remove("is-offline");
+    $("serverPill").classList.add("is-online");
+  }
+  if ($("serverDot")) {
+    $("serverDot").classList.remove("is-offline", "is-pending");
+  }
+  if ($("modeCard")) $("modeCard").classList.remove("is-offline");
+  if ($("modeDot")) $("modeDot").classList.remove("is-offline", "is-pending");
+
+  const safePolicy =
+    health.real_data_authorized === false && health.execution_policy === "STRICTLY_SYNTHETIC_ONLY";
+
+  if (safePolicy) {
+    if ($("serverStatus")) $("serverStatus").textContent = `${health.status || "READY"} (127.0.0.1)`;
+    if ($("modeTitle")) $("modeTitle").textContent = "Synthetic Mode Only";
+    if ($("modeSub")) $("modeSub").textContent = "Real-data gate locked";
+    if ($("btnRunPipeline")) $("btnRunPipeline").disabled = false;
+  } else {
+    if ($("serverStatus")) $("serverStatus").textContent = "Safety policy mismatch";
+    if ($("modeTitle")) $("modeTitle").textContent = "Execution blocked";
+    if ($("modeSub")) $("modeSub").textContent = "Unexpected safety state";
+    if ($("btnRunPipeline")) $("btnRunPipeline").disabled = true;
+    showToast("Unexpected server safety configuration. Run controls disabled.");
+  }
+
+  if ($("modelInference")) $("modelInference").disabled = !health.model_dir_available;
+  if ($("modelAvailability")) {
+    $("modelAvailability").textContent = health.model_dir_available
+      ? "Trusted frozen model mount detected. Outputs apply to synthetic data only."
+      : "No frozen model mount configured. Runs compute MRI & connectivity outputs without classifier inference.";
+  }
+}
+
+function updateStats() {
+  if ($("kpiRuns")) $("kpiRuns").textContent = String(state.runs.length);
+  if ($("kpiRunsDesc")) $("kpiRunsDesc").textContent = "Loaded from /api/runs";
+  const completedSubjects = state.runs.reduce((sum, item) => sum + (item.succeeded || 0), 0);
+  if ($("kpiSubjects")) $("kpiSubjects").textContent = String(completedSubjects);
+  if ($("kpiSubjectsDesc")) $("kpiSubjectsDesc").textContent = "Completed synthetic subjects";
+}
+
 function renderRuns() {
   const body = $("runsBody");
+  if (!body) return;
   if (!state.runs.length) {
-    body.innerHTML = '<tr><td colspan="5" class="empty-cell">No pipeline runs yet. Start a synthetic run above.</td></tr>';
+    body.innerHTML = '<tr><td colspan="5" class="empty-cell">No synthetic cohort runs yet. Launch a run above.</td></tr>';
     return;
   }
   body.innerHTML = state.runs.map((run) => {
@@ -54,7 +284,7 @@ function renderRuns() {
       <td>${escapeHtml(fmtDate(run.created_utc))}</td>
       <td><span class="sub-count">${run.succeeded || 0} / ${run.total_subjects || 0} completed</span></td>
       <td><span class="status-tag ${statusClass(run.status)}">${escapeHtml(run.status || "UNKNOWN")}</span></td>
-      <td>↗</td>
+      <td>Inspect ↗</td>
     </tr>`;
   }).join("");
   body.querySelectorAll("tr[data-cohort]").forEach((row) => {
@@ -62,107 +292,321 @@ function renderRuns() {
   });
 }
 
-function escapeHtml(value) {
-  return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[ch]));
-}
+function renderModel(prediction) {
+  const statusEl = $("modelPredictionStatus");
+  const adhdEl = $("probAdhd");
+  const ctrlEl = $("probCtrl");
+  const detailEl = $("modelOutput");
 
-function updateStats() {
-  $("statRuns").textContent = state.runs.length;
-  $("statSubjects").textContent = state.runs.reduce((sum, item) => sum + (item.succeeded || 0), 0);
-}
+  const hasValidProbs =
+    prediction &&
+    typeof prediction === "object" &&
+    prediction.adhd_probability !== null &&
+    prediction.adhd_probability !== undefined &&
+    prediction.control_probability !== null &&
+    prediction.control_probability !== undefined &&
+    Number.isFinite(Number(prediction.adhd_probability)) &&
+    Number.isFinite(Number(prediction.control_probability));
 
-async function refreshRuns() {
-  try {
-    const data = await api("/api/runs");
-    state.runs = data.runs || [];
-    renderRuns();
-    updateStats();
-    if (state.selectedRunId) await refreshSelectedCohort();
-  } catch (error) {
-    showToast(error.message);
-  }
-}
-
-async function refreshSelectedCohort() {
-  if (!state.selectedRunId) return;
-  try {
-    const cohort = await api(`/api/runs/${encodeURIComponent(state.selectedRunId)}`);
-    const summary = cohort.summary || {};
-    const done = cohort.subjects.filter((s) => s.status === "SUCCESS").length;
-    const failed = cohort.subjects.filter((s) => s.status === "FAILED" || s.status === "TERMINATED").length;
-    const total = cohort.subjects.length;
-    const terminal = cohort.status === "SUCCESS" || cohort.status === "FAILED" || cohort.status === "PARTIAL_FAILURE" || cohort.status === "TERMINATED";
-    $("runProgress").classList.remove("hidden");
-    $("runProgressTitle").textContent = terminal ? `Run ${cohort.status.toLowerCase().replaceAll("_", " ")}` : "Pipeline executing";
-    $("runProgressText").textContent = `${done} / ${total} subjects`;
-    $("runProgressBar").style.width = `${total ? (done / total) * 100 : 0}%`;
-    $("runProgressHint").textContent = cohort.status === "TERMINATED"
-      ? (cohort.terminated_reason || "Run was terminated. Stale process or user cancellation.")
-      : failed
-      ? `${failed} subject(s) failed. Inspect the runner log for the failure details.`
-      : terminal ? "All subject checkpoints have been written." : "Subjects are processed sequentially; outputs appear as each subject finishes.";
-    $("selectedRunTitle").textContent = cohort.cohort_run_id || cohort.cohort_id;
-    $("selectedRunSub").textContent = cohort.status === "TERMINATED" && cohort.terminated_reason
-      ? `${cohort.status} (${cohort.terminated_reason}) · ${fmtDate(cohort.created_utc)} · STRICTLY_SYNTHETIC_ONLY`
-      : `${cohort.status} · ${fmtDate(cohort.created_utc)} · STRICTLY_SYNTHETIC_ONLY`;
-    const previous = state.selectedSubjectId;
-    const selectable = cohort.subjects.filter((s) => s.status === "SUCCESS");
-    $("subjectSelect").innerHTML = cohort.subjects.map((s) =>
-      `<option value="${escapeHtml(s.subject_id)}" ${s.status !== "SUCCESS" ? "disabled" : ""}>${escapeHtml(s.subject_id)} · ${escapeHtml(s.status)}</option>`
-    ).join("");
-    if (selectable.length) {
-      const chosen = selectable.some((s) => s.subject_id === previous) ? previous : selectable[0].subject_id;
-      $("subjectSelect").value = chosen;
-      if (state.selectedSubjectId !== chosen || !state._lastDetailRun || state._lastDetailRun !== state.selectedRunId) {
-        state.selectedSubjectId = chosen;
-        state._lastDetailRun = state.selectedRunId;
-        await loadSubject(chosen);
-      }
-    } else {
-      state.selectedSubjectId = null;
-      clearSubjectView();
-      $("resultsSection").classList.remove("hidden");
-      $("subjectMetrics").querySelectorAll(".metric-card strong").forEach((el) => el.textContent = "—");
+  if (!hasValidProbs) {
+    if (statusEl) statusEl.textContent = "Model not run";
+    if (adhdEl) adhdEl.textContent = "Model not run";
+    if (ctrlEl) ctrlEl.textContent = "Model not run";
+    if (detailEl) {
+      detailEl.textContent =
+        "Model not run. Backend model_prediction is unavailable or classifier inference was not enabled for this run.";
     }
-  } catch (error) {
-    showToast(error.message);
+    return;
+  }
+
+  const adhdPct = `${(Number(prediction.adhd_probability) * 100).toFixed(1)}%`;
+  const ctrlPct = `${(Number(prediction.control_probability) * 100).toFixed(1)}%`;
+
+  if (statusEl) {
+    statusEl.textContent = prediction.class_label
+      ? `Backend output: ${prediction.class_label}`
+      : "Backend classifier prediction loaded";
+  }
+  if (adhdEl) adhdEl.textContent = adhdPct;
+  if (ctrlEl) ctrlEl.textContent = ctrlPct;
+  if (detailEl) {
+    detailEl.innerHTML = `
+      <div class="model-synthetic-notice">Computed from synthetic cohort data only. Not a prediction about any real participant.</div>
+      <div class="model-disclaimer">
+        Mode: ${escapeHtml(prediction.evaluation_mode || "SYNTHETIC_DEMONSTRATION_ONLY")} ·
+        ${escapeHtml(prediction.diagnostic_disclaimer || "Not approved or validated for clinical diagnostic use.")}
+      </div>`;
   }
 }
 
-function clearSubjectView() {
-  $("qcFacts").innerHTML = '<div class="empty-cell">Subject QC will appear when a synthetic subject completes.</div>';
-  $("qcImages").innerHTML = "";
-  $("modelOutput").textContent = "Model output will appear when available.";
+function drawLineChart(canvas, values, stroke, yLabel) {
+  drawMultipleTimeseries(
+    canvas,
+    Array.isArray(values) && values.length ? [{ values, color: stroke, label: yLabel }] : [],
+    `No ${yLabel} values loaded`
+  );
 }
 
-async function selectCohort(cohortId) {
-  state.selectedRunId = cohortId;
-  state.selectedSubjectId = null;
-  state._lastDetailRun = null;
-  renderRuns();
-  $("resultsSection").classList.remove("hidden");
-  clearSubjectView();
-  await refreshSelectedCohort();
-  $("resultsSection").scrollIntoView({ behavior: "smooth", block: "start" });
+function drawMultipleTimeseries(canvas, seriesList, emptyMessage = "No ROI time series loaded") {
+  if (!canvas || typeof canvas.getContext !== "function") return;
+  const validSeries = (seriesList || []).filter((s) => Array.isArray(s.values) && s.values.length > 0);
+  if (!validSeries.length) {
+    drawEmptyCanvas(canvas, emptyMessage);
+    return;
+  }
+
+  const dpr = (typeof window !== "undefined" && window.devicePixelRatio) || 1;
+  const width = canvas.clientWidth || canvas.width || 520;
+  const height = Number(canvas.getAttribute?.("height")) || canvas.height || 160;
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, width, height);
+
+  const left = 46;
+  const right = 14;
+  const top = 16;
+  const bottom = 26;
+  const plotW = Math.max(10, width - left - right);
+  const plotH = Math.max(10, height - top - bottom);
+
+  ctx.strokeStyle = "#e4eaf0";
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 3; i++) {
+    const y = top + (plotH * i) / 3;
+    ctx.beginPath();
+    ctx.moveTo(left, y);
+    ctx.lineTo(width - right, y);
+    ctx.stroke();
+  }
+
+  const allVals = validSeries.flatMap((s) => s.values);
+  let min = Math.min(...allVals);
+  let max = Math.max(...allVals);
+  if (max - min < 1e-9) {
+    min -= 0.5;
+    max += 0.5;
+  }
+  const pad = (max - min) * 0.12;
+  min -= pad;
+  max += pad;
+
+  const maxLen = Math.max(...validSeries.map((s) => s.values.length));
+  ctx.font = "10px monospace";
+  ctx.fillStyle = "#60738c";
+  ctx.fillText(max.toFixed(2), 4, top + 6);
+  ctx.fillText(min.toFixed(2), 4, top + plotH);
+  ctx.fillText("t=0", left, height - 7);
+  ctx.fillText(`t=${maxLen - 1}`, Math.max(left + 40, width - 54), height - 7);
+
+  validSeries.forEach((series, sIdx) => {
+    ctx.strokeStyle = series.color || "#0879aa";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    series.values.forEach((v, idx) => {
+      const x = left + (series.values.length === 1 ? 0 : (idx / (series.values.length - 1)) * plotW);
+      const y = top + (1 - (v - min) / (max - min)) * plotH;
+      if (idx === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    ctx.fillStyle = series.color || "#0879aa";
+    ctx.fillText(series.label || `ROI ${series.roi}`, left + sIdx * 90, 11);
+  });
 }
 
-function setMetric(id, value, suffix = "") {
-  $(id).textContent = value === null || value === undefined ? "—" : `${value}${suffix}`;
+function drawHeatmap(canvas, matrix) {
+  if (!canvas || typeof canvas.getContext !== "function") return;
+  if (!Array.isArray(matrix) || !matrix.length) {
+    drawEmptyCanvas(canvas, "No connectivity matrix loaded");
+    return;
+  }
+  const ctx = canvas.getContext("2d");
+  const n = matrix.length;
+  const image = ctx.createImageData(n, n);
+  let maxAbs = 0;
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      maxAbs = Math.max(maxAbs, Math.abs(matrix[i][j]));
+    }
+  }
+  maxAbs = maxAbs || 1;
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      const value = Math.max(-1, Math.min(1, matrix[i][j] / maxAbs));
+      const offset = (i * n + j) * 4;
+      if (value < 0) {
+        const t = value + 1;
+        image.data[offset] = Math.round(43 + 183 * t);
+        image.data[offset + 1] = Math.round(108 + 124 * t);
+        image.data[offset + 2] = Math.round(176 + 64 * t);
+      } else {
+        const t = 1 - value;
+        image.data[offset] = Math.round(229 + 16 * t);
+        image.data[offset + 1] = Math.round(62 + 170 * t);
+        image.data[offset + 2] = Math.round(62 + 178 * t);
+      }
+      image.data[offset + 3] = 255;
+    }
+  }
+  if (typeof document !== "undefined") {
+    const temp = document.createElement("canvas");
+    temp.width = n;
+    temp.height = n;
+    temp.getContext("2d").putImageData(image, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(temp, 0, 0, canvas.width, canvas.height);
+  }
+}
+
+function canvasEventToRoiPair(canvas, event) {
+  if (!canvas || !Array.isArray(state.connectivityMatrix) || !state.connectivityMatrix.length) {
+    return null;
+  }
+  const rect = canvas.getBoundingClientRect();
+  if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+  const n = state.connectivityMatrix.length;
+  const col = Math.max(0, Math.min(n - 1, Math.floor(((event.clientX - rect.left) / rect.width) * n)));
+  const row = Math.max(0, Math.min(n - 1, Math.floor(((event.clientY - rect.top) / rect.height) * n)));
+  return {
+    row,
+    col,
+    roiA: row + 1,
+    roiB: col + 1,
+    fisherZ: Number(state.connectivityMatrix[row][col]),
+  };
+}
+
+function handleHeatmapHover(event) {
+  if (!Array.isArray(state.connectivityMatrix) || !state.connectivityMatrix.length) return null;
+  const hit = canvasEventToRoiPair($("heatmapCanvas"), event);
+  if (!hit) return null;
+  const pad = (n) => String(n).padStart(3, "0");
+  const rVal = Math.tanh(hit.fisherZ);
+  if ($("inspectPairText")) {
+    $("inspectPairText").textContent = `Hover: ROI_${pad(hit.roiA)} ↔ ROI_${pad(hit.roiB)} (matrix cache)`;
+  }
+  if ($("inspectValText")) {
+    $("inspectValText").textContent = `z = ${hit.fisherZ.toFixed(3)} · r = ${rVal >= 0 ? "+" : ""}${rVal.toFixed(3)}`;
+  }
+  return hit;
+}
+
+async function handleHeatmapClick(event) {
+  if (!Array.isArray(state.connectivityMatrix) || !state.connectivityMatrix.length) return null;
+  const hit = canvasEventToRoiPair($("heatmapCanvas"), event);
+  if (!hit) return null;
+  state.selectedRois = { roiA: hit.roiA, roiB: hit.roiB };
+  if ($("roiSelect")) $("roiSelect").value = String(hit.roiA);
+  const pad = (n) => String(n).padStart(3, "0");
+  const rVal = Math.tanh(hit.fisherZ);
+  if ($("inspectPairText")) {
+    $("inspectPairText").textContent = `Selected: ROI_${pad(hit.roiA)} ↔ ROI_${pad(hit.roiB)}`;
+  }
+  if ($("inspectValText")) {
+    $("inspectValText").textContent = `z = ${hit.fisherZ.toFixed(3)} · r = ${rVal >= 0 ? "+" : ""}${rVal.toFixed(3)}`;
+  }
+  await loadTimeseriesPair(hit.roiA, hit.roiB);
+  return hit;
+}
+
+async function loadTimeseries(roiOverride = null) {
+  if (!state.selectedRunId || !state.selectedSubjectId) return;
+  const roi = Number(roiOverride ?? $("roiSelect")?.value ?? 1);
+  const data = await api(
+    `/api/runs/${encodeURIComponent(state.selectedRunId)}/subjects/${encodeURIComponent(state.selectedSubjectId)}/timeseries?roi=${roi}`
+  );
+  const pad = (n) => String(n).padStart(3, "0");
+  if ($("inspectPairText") && !state.selectedRois.roiB) {
+    $("inspectPairText").textContent = `Selected: ROI_${pad(roi)}`;
+  }
+  drawMultipleTimeseries($("timeseriesCanvas"), [
+    { roi, values: data.values || [], color: "#0879aa", label: `ROI_${pad(roi)}` },
+  ]);
+  const detail = state.selectedSubjectDetail;
+  if ($("timeseriesNote")) {
+    $("timeseriesNote").textContent = `Backend extracted BOLD series for ROI_${pad(roi)} (${data.n_timepoints ?? (data.values || []).length} volumes${detail?.tr_seconds != null ? `, TR = ${detail.tr_seconds} s` : ""}).`;
+  }
+}
+
+async function loadTimeseriesPair(roiA, roiB) {
+  if (!state.selectedRunId || !state.selectedSubjectId) return;
+  const pad = (n) => String(n).padStart(3, "0");
+  const base = `/api/runs/${encodeURIComponent(state.selectedRunId)}/subjects/${encodeURIComponent(state.selectedSubjectId)}/timeseries`;
+  if (roiA === roiB || !roiB) {
+    return loadTimeseries(roiA);
+  }
+  const [dataA, dataB] = await Promise.all([
+    api(`${base}?roi=${roiA}`),
+    api(`${base}?roi=${roiB}`),
+  ]);
+  drawMultipleTimeseries($("timeseriesCanvas"), [
+    { roi: roiA, values: dataA.values || [], color: "#0879aa", label: `ROI_${pad(roiA)}` },
+    { roi: roiB, values: dataB.values || [], color: "#087f8e", label: `ROI_${pad(roiB)}` },
+  ]);
+  const detail = state.selectedSubjectDetail;
+  if ($("timeseriesNote")) {
+    $("timeseriesNote").textContent = `Backend extracted BOLD series for ROI_${pad(roiA)} & ROI_${pad(roiB)} (${dataA.n_timepoints ?? (dataA.values || []).length} volumes${detail?.tr_seconds != null ? `, TR = ${detail.tr_seconds} s` : ""}).`;
+  }
+}
+
+async function loadConnectivity() {
+  if (!state.selectedRunId || !state.selectedSubjectId) return;
+  const data = await api(
+    `/api/runs/${encodeURIComponent(state.selectedRunId)}/subjects/${encodeURIComponent(state.selectedSubjectId)}/connectivity`
+  );
+  state.connectivityMatrix = data.matrix || null;
+  drawHeatmap($("heatmapCanvas"), data.matrix || []);
+  const vals = [];
+  const matrix = data.matrix || [];
+  for (let i = 0; i < matrix.length; i++) {
+    for (let j = i + 1; j < matrix.length; j++) {
+      vals.push(matrix[i][j]);
+    }
+  }
+  if (vals.length && $("matrixRange")) {
+    const min = Math.min(...vals);
+    const max = Math.max(...vals);
+    $("matrixRange").textContent = `${data.n_edges ?? vals.length} edges · z ${min.toFixed(2)} to ${max.toFixed(2)}`;
+  }
+  if ($("inspectPairText")) {
+    $("inspectPairText").textContent = "Hover matrix cell to read z/r; click cell to load ROI BOLD timeseries";
+  }
+  if ($("inspectValText")) {
+    $("inspectValText").textContent = "Ready";
+  }
+  if ($("roiSelect")) $("roiSelect").disabled = false;
 }
 
 async function loadSubject(subjectId) {
-  if (!state.selectedRunId || state.loadingSubject) return;
+  if (!state.selectedRunId || !subjectId || state.loadingSubject) return;
   state.loadingSubject = true;
   state.selectedSubjectId = subjectId;
   try {
     const root = `/api/runs/${encodeURIComponent(state.selectedRunId)}/subjects/${encodeURIComponent(subjectId)}`;
     const detail = await api(root);
-    setMetric("meanFd", Number(detail.mean_fd_mm).toFixed(3), " mm");
-    setMetric("maxFd", Number(detail.max_fd_mm).toFixed(3), " mm");
-    setMetric("peakMem", Number(detail.peak_rss_gb).toFixed(2), " GB");
-    setMetric("runtime", Number(detail.runtime_seconds).toFixed(1), " s");
+    state.selectedSubjectDetail = detail;
+
+    setMetric("metricRuntime", detail.runtime_seconds == null ? null : Number(detail.runtime_seconds).toFixed(1), " s");
+    setMetric("metricPeakMem", detail.peak_rss_gb == null ? null : Number(detail.peak_rss_gb).toFixed(2), " GB");
+    setMetric("metricMeanFd", detail.mean_fd_mm == null ? null : Number(detail.mean_fd_mm).toFixed(3), " mm");
+    setMetric("metricMaxFd", detail.max_fd_mm == null ? null : Number(detail.max_fd_mm).toFixed(3), " mm");
+
+    if ($("fdSummaryText")) {
+      $("fdSummaryText").textContent =
+        detail.mean_fd_mm != null
+          ? `mean ${Number(detail.mean_fd_mm).toFixed(3)} mm · max ${Number(detail.max_fd_mm ?? 0).toFixed(3)} mm`
+          : "—";
+    }
+    if ($("qcStudioBadge")) {
+      $("qcStudioBadge").textContent = detail.status || "LOADED";
+      $("qcStudioBadge").className =
+        detail.status === "SUCCESS" ? "panel-badge badge-green" : "panel-badge badge-amber";
+    }
 
     const stc = detail.slice_timing_correction;
     const sdc = detail.susceptibility_distortion_correction;
@@ -175,24 +619,27 @@ async function loadSubject(subjectId) {
       if (st.startsWith("FAILED_")) return `Failed (${st.replace("FAILED_", "")})`;
       return st;
     };
-    const sdcDispMax = sdc?.displacement_stats?.max_abs_mm != null
-      ? `${Number(sdc.displacement_stats.max_abs_mm).toFixed(2)} mm`
-      : "—";
-    const sdcJacMin = sdc?.jacobian_qc?.min_jacobian != null
-      ? `${Number(sdc.jacobian_qc.min_jacobian).toFixed(3)} (fold=${sdc.jacobian_qc.folding_voxel_count ?? 0})`
-      : "—";
+    const sdcDispMax =
+      sdc?.displacement_stats?.max_abs_mm != null
+        ? `${Number(sdc.displacement_stats.max_abs_mm).toFixed(2)} mm`
+        : "—";
+    const sdcJacMin =
+      sdc?.jacobian_qc?.min_jacobian != null
+        ? `${Number(sdc.jacobian_qc.min_jacobian).toFixed(3)} (fold=${sdc.jacobian_qc.folding_voxel_count ?? 0})`
+        : "—";
     const defaceHashText = defacing?.input_sha256
-      ? `in:${String(defacing.input_sha256).slice(0, 10)}… / out:${defacing.output_sha256 ? String(defacing.output_sha256).slice(0, 10) + "…" : "unchanged"}`
+      ? `in:${String(defacing.input_sha256).slice(0, 10)}… / out:${defacing.output_sha256 ? `${String(defacing.output_sha256).slice(0, 10)}…` : "unchanged"}`
       : "—";
+
     const facts = [
       ["TR", detail.tr_seconds == null ? "—" : `${detail.tr_seconds} s`],
       ["BOLD volumes", detail.n_volumes ?? "—"],
       ["CC200 ROIs", detail.n_rois ?? "—"],
-      ["Connectivity edges", (detail.n_connectivity_features ?? 0).toLocaleString()],
+      ["Connectivity edges", detail.n_connectivity_features != null ? Number(detail.n_connectivity_features).toLocaleString() : "—"],
       ["Confound columns", detail.confound_columns ?? "—"],
       ["Confound rank", detail.confound_rank ?? "—"],
       ["Zero-variance ROIs", detail.zero_variance_rois ?? "—"],
-      ["QC thresholds", "Pending approval"],
+      ["QC thresholds", detail.qc_threshold_status ?? "Pending approval"],
       ["STC status", stc?.status ?? "Not recorded"],
       ["STC direction", stc?.slice_encoding_direction ?? "—"],
       ["STC reference", stc?.reference_time_seconds == null ? "—" : `${stc.reference_time_seconds} s (+shift)`],
@@ -209,10 +656,14 @@ async function loadSubject(subjectId) {
       ["Privacy audit", defacing?.privacy_export_gate?.overall_status ?? "—"],
       ["Manual review", defacing?.manual_visual_review_required === false ? "Reviewed" : "REQUIRED"],
     ];
-    $("qcFacts").innerHTML = facts.map(([label, value]) =>
-      `<div class="qc-fact"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`
-    ).join("");
-    drawLineChart($("fdChart"), detail.fd_series || [], "#59d4c5", "FD (mm)");
+
+    if ($("qcFacts")) {
+      $("qcFacts").innerHTML = facts
+        .map(([label, value]) => `<div class="qc-fact"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`)
+        .join("");
+    }
+
+    drawLineChart($("fdChart"), detail.fd_series || [], "#0879aa", "FD (mm)");
 
     const imageNames = [
       ["qc_registration_epi_to_t1w.png", "EPI → T1w registration"],
@@ -220,13 +671,21 @@ async function loadSubject(subjectId) {
       ["qc_tissue_masks.png", "Tissue masks"],
       ["qc_parcellation_cc200.png", "CC200 parcellation"],
     ];
-    $("qcImages").innerHTML = imageNames.map(([filename, label]) =>
-      `<figure class="qc-image"><a href="${root}/artifact/${filename}" target="_blank" rel="noopener"><img loading="lazy" src="${root}/artifact/${filename}" alt="${escapeHtml(label)}"></a><figcaption>${escapeHtml(label)}</figcaption></figure>`
-    ).join("");
+    if ($("qcImages")) {
+      $("qcImages").innerHTML = imageNames
+        .map(([filename, label]) => `
+          <figure class="qc-image">
+            <a href="${root}/artifact/${filename}" target="_blank" rel="noopener">
+              <img loading="lazy" src="${root}/artifact/${filename}" alt="${escapeHtml(label)}">
+            </a>
+            <figcaption>${escapeHtml(label)}</figcaption>
+          </figure>`)
+        .join("");
+    }
 
     renderModel(detail.model_prediction);
-    await loadTimeseries();
     await loadConnectivity();
+    drawEmptyCanvas($("timeseriesCanvas"), "Click a connectivity cell or select an ROI");
   } catch (error) {
     showToast(error.message);
   } finally {
@@ -234,122 +693,445 @@ async function loadSubject(subjectId) {
   }
 }
 
-function renderModel(prediction) {
-  const root = $("modelOutput");
-  if (!prediction) {
-    root.textContent = "No model inference artifact is available for this run. Configure the trusted model mount on the server to enable synthetic demonstration inference.";
+async function refreshSelectedCohort() {
+  if (!state.selectedRunId) return;
+  try {
+    const id = encodeURIComponent(state.selectedRunId);
+    const [cohort, procData, logData] = await Promise.all([
+      api(`/api/runs/${id}`),
+      api(`/api/runs/${id}/process`).catch(() => null),
+      api(`/api/runs/${id}/log`).catch(() => null),
+    ]);
+    const subjects = cohort.subjects || [];
+    const done = subjects.filter((s) => s.status === "SUCCESS").length;
+    const failed = subjects.filter((s) => s.status === "FAILED" || s.status === "TERMINATED").length;
+    const total = subjects.length;
+    const terminal =
+      cohort.status === "SUCCESS" ||
+      cohort.status === "FAILED" ||
+      cohort.status === "PARTIAL_FAILURE" ||
+      cohort.status === "TERMINATED";
+
+    const pct = total ? Math.round((done / total) * 100) : 0;
+    const procLabel = procData?.status ? ` · proc=${procData.status}` : "";
+
+    if ($("runnerStepper")) $("runnerStepper").classList.remove("is-hidden");
+    if ($("stepStageName")) {
+      $("stepStageName").textContent = terminal
+        ? `Cohort ${cohort.status} (${done}/${total} subjects${procLabel})`
+        : `Executing cohort (${done}/${total} subjects completed${procLabel})`;
+    }
+    if ($("stepPct")) $("stepPct").textContent = `${pct}%`;
+    if ($("stepProgressBar")) $("stepProgressBar").value = pct;
+    if ($("stepLogBox")) {
+      if (logData?.available && logData.text) {
+        const lines = String(logData.text).trim().split("\n");
+        $("stepLogBox").textContent = lines.slice(-6).join("\n");
+      } else {
+        $("stepLogBox").textContent = cohort.status === "TERMINATED"
+          ? (cohort.terminated_reason || "Run was terminated.")
+          : failed
+          ? `${failed} subject(s) failed. Open Runner Log for details.`
+          : terminal
+          ? "Cohort completed cleanly."
+          : "Pipeline running sequentially; subject artifacts appear on completion.";
+      }
+    }
+
+    if ($("selectedRunTitle")) {
+      $("selectedRunTitle").textContent = `Quality Control Studio — ${cohort.cohort_run_id || cohort.cohort_id}`;
+    }
+    if ($("selectedRunSub")) {
+      $("selectedRunSub").textContent =
+        cohort.status === "TERMINATED" && cohort.terminated_reason
+          ? `${cohort.status} (${cohort.terminated_reason}) · ${fmtDate(cohort.created_utc)} · STRICTLY_SYNTHETIC_ONLY`
+          : `${cohort.status} · ${fmtDate(cohort.created_utc)} · STRICTLY_SYNTHETIC_ONLY`;
+    }
+    if ($("viewRunLog")) $("viewRunLog").disabled = false;
+
+    const previous = state.selectedSubjectId;
+    const selectable = subjects.filter((s) => s.status === "SUCCESS");
+    if ($("subjectSelect")) {
+      $("subjectSelect").innerHTML = subjects.length
+        ? subjects
+            .map(
+              (s) =>
+                `<option value="${escapeHtml(s.subject_id)}" ${s.status !== "SUCCESS" ? "disabled" : ""}>${escapeHtml(s.subject_id)} · ${escapeHtml(s.status)}</option>`
+            )
+            .join("")
+        : '<option value="">No subjects recorded yet</option>';
+      $("subjectSelect").disabled = selectable.length === 0;
+    }
+
+    if (selectable.length) {
+      const chosen = selectable.some((s) => s.subject_id === previous) ? previous : selectable[0].subject_id;
+      if ($("subjectSelect")) $("subjectSelect").value = chosen;
+      if (state.selectedSubjectId !== chosen || state.lastDetailRun !== state.selectedRunId) {
+        state.lastDetailRun = state.selectedRunId;
+        await loadSubject(chosen);
+      }
+    } else {
+      state.selectedSubjectId = null;
+      clearSubjectView();
+    }
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+async function selectCohort(cohortId) {
+  state.selectedRunId = cohortId;
+  state.selectedSubjectId = null;
+  state.lastDetailRun = null;
+  renderRuns();
+  clearSubjectView();
+  await refreshSelectedCohort();
+  $("qc")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+}
+
+async function refreshRuns() {
+  try {
+    const data = await api("/api/runs");
+    state.runs = data.runs || [];
+    renderRuns();
+    updateStats();
+    if (state.selectedRunId) {
+      await refreshSelectedCohort();
+    }
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+async function startRun(event) {
+  if (event && typeof event.preventDefault === "function") event.preventDefault();
+  if (!state.backendConnected) {
+    showToast("Backend not connected.");
     return;
   }
-  root.innerHTML = `
-    <strong>${escapeHtml(prediction.class_label ?? "Prediction available")}</strong>
-    <div class="model-prob">
-      <div>ADHD probability<strong>${(Number(prediction.adhd_probability) * 100).toFixed(1)}%</strong></div>
-      <div>Control probability<strong>${(Number(prediction.control_probability) * 100).toFixed(1)}%</strong></div>
-    </div>
-    <div class="model-synthetic-notice">Computed from synthetic phantom data. This is not a prediction about any real person.</div>
-    <small>${escapeHtml(prediction.evaluation_mode || "SYNTHETIC_DEMONSTRATION_ONLY")}</small>
-    <p>${escapeHtml(prediction.diagnostic_disclaimer || "Not approved or validated for clinical diagnostic use.")}</p>`;
-}
-
-function drawLineChart(canvas, values, stroke, yLabel) {
-  const dpr = window.devicePixelRatio || 1;
-  const width = canvas.clientWidth || 600;
-  const height = Number(canvas.getAttribute("height")) || 150;
-  canvas.width = width * dpr;
-  canvas.height = height * dpr;
-  const ctx = canvas.getContext("2d");
-  ctx.scale(dpr, dpr);
-  ctx.clearRect(0, 0, width, height);
-  const left = 42, right = 12, top = 12, bottom = 25;
-  const plotW = width - left - right, plotH = height - top - bottom;
-  ctx.strokeStyle = "#293750";
-  ctx.lineWidth = 1;
-  ctx.font = "9px DM Mono, monospace";
-  ctx.fillStyle = "#778aa7";
-  for (let i = 0; i <= 3; i++) {
-    const y = top + (plotH * i / 3);
-    ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(width - right, y); ctx.stroke();
+  const button = $("btnRunPipeline");
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Starting synthetic pipeline…";
   }
-  if (!values.length) return;
-  let min = Math.min(...values), max = Math.max(...values);
-  if (max - min < 1e-9) { min -= 0.5; max += 0.5; }
-  const pad = (max - min) * 0.12;
-  min -= pad; max += pad;
-  ctx.fillText(max.toFixed(2), 3, top + 4);
-  ctx.fillText(min.toFixed(2), 3, top + plotH);
-  ctx.fillText("0", left, height - 7);
-  ctx.fillText(String(values.length), width - 30, height - 7);
-  ctx.strokeStyle = stroke; ctx.lineWidth = 1.8; ctx.beginPath();
-  values.forEach((v, i) => {
-    const x = left + (values.length === 1 ? 0 : (i / (values.length - 1)) * plotW);
-    const y = top + (1 - (v - min) / (max - min)) * plotH;
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-  });
-  ctx.stroke();
-}
-
-async function loadTimeseries() {
-  if (!state.selectedRunId || !state.selectedSubjectId) return;
-  const roi = Number($("roiSelect").value || 1);
-  const data = await api(`/api/runs/${encodeURIComponent(state.selectedRunId)}/subjects/${encodeURIComponent(state.selectedSubjectId)}/timeseries?roi=${roi}`);
-  drawLineChart($("timeChart"), data.values, "#8caeff", `ROI ${roi}`);
-}
-
-async function loadConnectivity() {
-  if (!state.selectedRunId || !state.selectedSubjectId) return;
-  const data = await api(`/api/runs/${encodeURIComponent(state.selectedRunId)}/subjects/${encodeURIComponent(state.selectedSubjectId)}/connectivity`);
-  drawHeatmap($("connectivityCanvas"), data.matrix);
-  const vals = [];
-  for (let i = 0; i < data.matrix.length; i++) for (let j = i + 1; j < data.matrix.length; j++) vals.push(data.matrix[i][j]);
-  const min = Math.min(...vals), max = Math.max(...vals);
-  $("matrixRange").textContent = `z range ${min.toFixed(2)} to ${max.toFixed(2)}`;
-}
-
-function drawHeatmap(canvas, matrix) {
-  const ctx = canvas.getContext("2d");
-  const n = matrix.length;
-  const image = ctx.createImageData(n, n);
-  let maxAbs = 0;
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) maxAbs = Math.max(maxAbs, Math.abs(matrix[i][j]));
-  maxAbs = maxAbs || 1;
-  for (let i = 0; i < n; i++) {
-    for (let j = 0; j < n; j++) {
-      const value = Math.max(-1, Math.min(1, matrix[i][j] / maxAbs));
-      const offset = (i * n + j) * 4;
-      if (value < 0) {
-        const t = value + 1;
-        image.data[offset] = Math.round(45 + 175 * t);
-        image.data[offset + 1] = Math.round(112 + 115 * t);
-        image.data[offset + 2] = Math.round(190 + 65 * t);
-      } else {
-        const t = 1 - value;
-        image.data[offset] = Math.round(224 + 22 * t);
-        image.data[offset + 1] = Math.round(100 + 125 * t);
-        image.data[offset + 2] = Math.round(112 + 110 * t);
-      }
-      image.data[offset + 3] = 255;
+  const payload = {
+    n_subjects: Number($("ctrlSubjects")?.value || 1),
+    t_vol: Number($("ctrlVolumes")?.value || 60),
+    seed: Number($("ctrlSeed")?.value || 42),
+    atlas_mode: $("ctrlAtlas")?.value || "canonical",
+    model_inference: Boolean($("modelInference")?.checked),
+  };
+  try {
+    const started = await api("/api/runs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    state.selectedRunId = started.cohort_id;
+    state.selectedSubjectId = null;
+    state.lastDetailRun = null;
+    clearSubjectView();
+    await refreshRuns();
+    showToast(`Synthetic MRI cohort ${started.cohort_id} started.`);
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    if (button) {
+      button.disabled = !state.backendConnected;
+      button.innerHTML = '<span>▶</span> Run Synthetic Pipeline';
     }
   }
-  const temp = document.createElement("canvas");
-  temp.width = n; temp.height = n;
-  temp.getContext("2d").putImageData(image, 0, 0);
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(temp, 0, 0, canvas.width, canvas.height);
 }
 
-let currentDicomSessionId = null;
+async function refreshAuthorizationStatus() {
+  try {
+    const [auth, readinessDirect] = await Promise.all([
+      api("/api/authorization"),
+      api("/api/authorization/readiness").catch(() => null),
+    ]);
+
+    if ($("authExecPolicy")) $("authExecPolicy").textContent = auth.execution_policy || "STRICTLY_SYNTHETIC_ONLY";
+    if ($("authOverallState")) $("authOverallState").textContent = auth.authorization_status || "NOT_AUTHORIZED";
+    if ($("kpiAuthStatus")) {
+      $("kpiAuthStatus").textContent = auth.authorization_status === "AUTHORIZED" ? "AUTHORIZED" : "LOCKED";
+    }
+    if ($("kpiAuthDesc")) {
+      $("kpiAuthDesc").textContent = `${auth.pending_items_count ?? 23} requirements pending`;
+    }
+    if ($("authDatasetStatus")) {
+      $("authDatasetStatus").textContent = `${auth.dataset_authorization_status || "PENDING"} (${auth.dataset_id || "sub-01"})`;
+    }
+    if ($("authSignatureStatus")) $("authSignatureStatus").textContent = auth.signature_status || "MISSING_SIGNATURE";
+    if ($("authApprovalRef")) {
+      $("authApprovalRef").textContent = auth.institutional_approval_reference || auth.approval_reference_status || "PENDING_APPROVAL_REFERENCE";
+    }
+    if ($("authExpiryStatus")) $("authExpiryStatus").textContent = auth.expiry_status || "NO_EXPIRY_DATE";
+    if ($("statPendingCount")) $("statPendingCount").textContent = String(auth.pending_items_count ?? 23);
+    if ($("authBadge")) $("authBadge").textContent = auth.badge || "REAL DATA PROCESSING LOCKED";
+
+    const blockersList = $("authBlockersList");
+    if (blockersList && Array.isArray(auth.blockers)) {
+      blockersList.innerHTML = auth.blockers.map((b) => `<li>${escapeHtml(b)}</li>`).join("");
+    }
+
+    const readiness = auth.evidence_readiness || readinessDirect;
+    if (readiness) {
+      if ($("authReadinessStateBadge")) {
+        $("authReadinessStateBadge").textContent = `${readiness.display_readiness_state || "PENDING"} (${readiness.overall_authorization_state || "NOT_AUTHORIZED"})`;
+      }
+      if ($("authReadinessIec")) $("authReadinessIec").textContent = readiness.iec_evidence_status || "PENDING";
+      if ($("authReadinessDua")) $("authReadinessDua").textContent = readiness.dataset_dua_status || "PENDING";
+      if ($("authReadinessInst")) $("authReadinessInst").textContent = readiness.institutional_authorization_status || "PENDING";
+      if ($("authReadinessPrivacy")) $("authReadinessPrivacy").textContent = readiness.privacy_infosec_status || "PENDING";
+      if ($("authReadinessParticipant")) $("authReadinessParticipant").textContent = readiness.participant_scope_status || "PENDING";
+      if ($("authReadinessProtocolExpiry")) {
+        $("authReadinessProtocolExpiry").textContent = `${readiness.protocol_version || "PoC-V2-23stage"} · ${readiness.evidence_expiry_state || "NO_EXPIRY_DATE"}`;
+      }
+      const outList = $("authReadinessOutstanding");
+      if (outList && Array.isArray(readiness.outstanding_requirements)) {
+        outList.innerHTML = readiness.outstanding_requirements.map((req) => `<li>${escapeHtml(req)}</li>`).join("");
+      }
+    }
+  } catch (err) {
+    if ($("authBlockersList")) {
+      $("authBlockersList").innerHTML = "<li>Could not fetch research authorization status from server.</li>";
+    }
+  }
+}
+
+async function refreshPilotReadiness() {
+  try {
+    const pilot = await api("/api/pilot/readiness");
+    if ($("pilotPersistentWarning")) {
+      $("pilotPersistentWarning").textContent =
+        pilot.persistent_warning || "REAL-DATA PILOT BLOCKED — INSTITUTIONAL AUTHORIZATION NOT GRANTED";
+    }
+    if ($("pilotSlotsCount")) $("pilotSlotsCount").textContent = String(pilot.pilot_slots_count ?? 6);
+    if ($("pilotSynthStatus")) $("pilotSynthStatus").textContent = pilot.synthetic_execution_status || "—";
+    if ($("pilotAuthStatus")) {
+      $("pilotAuthStatus").textContent = `${pilot.authorization_status || "NOT_AUTHORIZED"} (${pilot.readiness_state || "PENDING_EVIDENCE"})`;
+    }
+    if ($("pilotQcSummary")) $("pilotQcSummary").textContent = pilot.qc_threshold_status || "—";
+
+    const dry = pilot.latest_dry_run;
+    if ($("pilotResourceSummary")) {
+      $("pilotResourceSummary").textContent = dry
+        ? `${dry.succeeded ?? 0}/${dry.total_subjects ?? 6} OK · max ${dry.max_peak_rss_gb ?? "—"} GB · ${dry.total_runtime_seconds ?? "—"} s`
+        : "No synthetic dry run recorded yet";
+    }
+
+    const avail = pilot.tool_availability || {};
+    const presentCount = Object.values(avail).filter(Boolean).length;
+    const totalTools = Object.keys(avail).length || 0;
+    if ($("pilotToolsSummary")) {
+      $("pilotToolsSummary").textContent = `${presentCount}/${totalTools} host tools present (dcm2niix=${avail.dcm2niix ? "yes" : "no"})`;
+    }
+
+    const warnEl = $("pilotToolWarningsList");
+    if (warnEl) {
+      const items = [...(Array.isArray(pilot.missing_tool_warnings) ? pilot.missing_tool_warnings : [])];
+      if (dry && Array.isArray(dry.failures) && dry.failures.length) {
+        dry.failures.forEach((f) => items.push(`Dry-run failure (${f.subject_id}): ${f.error}`));
+      }
+      if (!items.length) items.push("All checked host tools available.");
+      warnEl.innerHTML = items.map((w) => `<li>${escapeHtml(w)}</li>`).join("");
+    }
+
+    const body = $("pilotSlotsBody");
+    if (body && Array.isArray(pilot.slots)) {
+      body.innerHTML = pilot.slots.map((slot) => {
+        const synthLabel = slot.synthetic_status || slot.pipeline_status || "PENDING";
+        const qcText = slot.n_rois != null
+          ? `${slot.n_rois} ROIs / ${(slot.n_connectivity_features ?? 0).toLocaleString()} edges`
+          : (slot.qc_status || "PENDING");
+        const resText = slot.error
+          ? `ERROR: ${slot.error}`
+          : slot.runtime_seconds != null
+          ? `${slot.runtime_seconds} s · ${slot.peak_rss_gb ?? "—"} GB`
+          : "Pending dry run";
+        return `<tr>
+          <td><strong>${escapeHtml(slot.placeholder_id)}</strong></td>
+          <td><span class="status-tag status-failed">${escapeHtml(slot.authorization_status || "PENDING_NOT_AUTHORIZED")}</span></td>
+          <td>${escapeHtml(synthLabel)}</td>
+          <td>${escapeHtml(slot.stc_status || "—")}</td>
+          <td>${escapeHtml(slot.sdc_status || "—")}</td>
+          <td>${escapeHtml(slot.defacing_status || "—")}</td>
+          <td>${escapeHtml(qcText)}</td>
+          <td>${escapeHtml(resText)}</td>
+        </tr>`;
+      }).join("");
+    }
+  } catch (err) {
+    // Non-blocking
+  }
+}
+
+async function refreshPipelineVerification() {
+  try {
+    const data = await api("/api/pipeline/verification");
+    if ($("verificationBadge")) $("verificationBadge").textContent = data.badge || data.status || "VERIFIED";
+    if ($("verifBadgeTop")) {
+      $("verifBadgeTop").textContent = `${data.badge || "SYNTHETIC VERIFIED"} (${data.stages_verified ?? 0}/${data.stages_total ?? 0})`;
+      $("verifBadgeTop").className = data.status === "VERIFIED" ? "panel-badge badge-green" : "panel-badge badge-amber";
+    }
+    if ($("verifPipelineStatus")) {
+      $("verifPipelineStatus").textContent = `${data.status || "VERIFIED"} (${data.stages_verified}/${data.stages_total} Stages)`;
+    }
+    if ($("verifRealDataStatus")) {
+      $("verifRealDataStatus").textContent = data.safety_gate?.real_scan_pipeline_status || "LOCKED (Pending Auth)";
+    }
+    if ($("verifAtlasStatus")) {
+      $("verifAtlasStatus").textContent = `${data.parcellation?.atlas || "Craddock CC200"} (${data.parcellation?.rois ?? 200} ROIs)`;
+    }
+    if ($("verifFeaturesStatus")) {
+      $("verifFeaturesStatus").textContent = `${(data.parcellation?.edges ?? 19900).toLocaleString()} Edges (All Finite)`;
+    }
+    if ($("kpiAtlasFeatures")) {
+      $("kpiAtlasFeatures").textContent = (data.parcellation?.edges ?? 19900).toLocaleString();
+    }
+    if ($("kpiAtlasDesc")) {
+      $("kpiAtlasDesc").textContent = `CC200 · ${data.parcellation?.rois ?? 200} ROIs`;
+    }
+
+    const stagesWrap = $("stageListWrap");
+    if (stagesWrap && Array.isArray(data.stages)) {
+      stagesWrap.innerHTML = data.stages.map((s) => {
+        const isDone = s.status === "VERIFIED" || s.status === "PASSED" || s.status === "COMPLETE";
+        return `<div class="stage-item ${isDone ? "completed" : ""}">
+          <span class="stage-dot"></span>
+          <span class="stage-num">${String(s.stage).padStart(2, "0")}</span>
+          <span class="stage-title">${escapeHtml(s.name)}</span>
+          <span class="stage-status-lbl">${escapeHtml(s.status)}</span>
+        </div>`;
+      }).join("");
+    }
+
+    if (data.report?.correlation_recovery) {
+      const cr = data.report.correlation_recovery;
+      if ($("verifCorrPos")) {
+        $("verifCorrPos").textContent = `r = +${cr.positive_pair.recovered_pearson_r.toFixed(4)} (Target > 0.70)`;
+      }
+      if ($("verifCorrNeg")) {
+        $("verifCorrNeg").textContent = `r = ${cr.negative_pair.recovered_pearson_r.toFixed(4)} (Target < -0.65)`;
+      }
+    }
+
+    const stc = data.slice_timing;
+    if (stc) {
+      if ($("verifStcBadge")) $("verifStcBadge").textContent = stc.badge || data.slice_timing_badge || "STC STATUS";
+      if ($("verifStcStatus")) $("verifStcStatus").textContent = stc.status || "—";
+      if ($("verifStcTr")) $("verifStcTr").textContent = stc.tr_seconds == null ? "BIDS-driven" : `${stc.tr_seconds.toFixed(2)} s`;
+      if ($("verifStcSliceCount")) $("verifStcSliceCount").textContent = stc.slice_count == null ? "Per-axis NIfTI" : `${stc.slice_count} slices`;
+      if ($("verifStcDirection")) $("verifStcDirection").textContent = stc.acquisition_direction || "Header-validated";
+      if ($("verifStcRefTime")) {
+        $("verifStcRefTime").textContent = stc.reference_time_seconds == null
+          ? (stc.temporal_origin_shift_note || "+TR/2")
+          : `${stc.reference_time_seconds.toFixed(2)} s`;
+      }
+      if ($("verifStcInterp")) $("verifStcInterp").textContent = stc.interpolation_method || "cubic_spline";
+      if ($("verifStcCorrectedSlices")) $("verifStcCorrectedSlices").textContent = stc.corrected_slices ?? "—";
+      const vm = stc.validation_metrics;
+      if ($("verifStcMetrics")) {
+        $("verifStcMetrics").textContent = vm
+          ? `RMSE ${vm.rmse_before.toFixed(4)} → ${vm.rmse_after.toFixed(5)} (${vm.rmse_reduction_percent.toFixed(2)}% drop)`
+          : "No external STC validation summary";
+      }
+      if ($("verifStcAuthStatus")) $("verifStcAuthStatus").textContent = stc.real_data_authorization_status || "NOT_AUTHORIZED";
+      const warnList = $("verifStcWarnings");
+      if (warnList) {
+        const items = Array.isArray(stc.missing_metadata_warnings) ? stc.missing_metadata_warnings : [];
+        warnList.innerHTML = items.map((w) => `<li>${escapeHtml(w)}</li>`).join("");
+      }
+    }
+
+    const sdc = data.susceptibility_distortion;
+    if (sdc) {
+      if ($("verifSdcBadge")) $("verifSdcBadge").textContent = sdc.badge || data.susceptibility_distortion_badge || "SDC STATUS";
+      if ($("verifSdcStatus")) {
+        const stEl = $("verifSdcStatus");
+        stEl.textContent = sdc.status || "NOT_ASSESSED";
+        stEl.className = "auth-item-val";
+        if (String(sdc.status).startsWith("APPLIED_")) stEl.classList.add("sdc-status-applied");
+        else if (String(sdc.status).startsWith("SKIPPED_") || String(sdc.status).startsWith("MODULE_READY")) stEl.classList.add("sdc-status-skipped");
+        else if (String(sdc.status).startsWith("FAILED_")) stEl.classList.add("sdc-status-failed");
+      }
+      if ($("verifSdcAssoc")) $("verifSdcAssoc").textContent = sdc.bids_association || "B0FieldIdentifier / IntendedFor";
+      if ($("verifSdcPe")) {
+        const dirs = Array.isArray(sdc.pe_directions_verified) ? sdc.pe_directions_verified.join(", ") : "—";
+        $("verifSdcPe").textContent = sdc.readout_time_seconds != null
+          ? `${sdc.primary_pe_direction || "j"} (${dirs}) · TRT=${sdc.readout_time_seconds} s`
+          : dirs;
+      }
+      if ($("verifSdcTools")) $("verifSdcTools").textContent = sdc.external_tools_summary || "—";
+      if ($("verifSdcPepolarStatus")) $("verifSdcPepolarStatus").textContent = sdc.pepolar_tool_status || "—";
+      const sm = sdc.validation_metrics;
+      if ($("verifSdcJacobian")) {
+        $("verifSdcJacobian").textContent = sm?.min_jacobian != null
+          ? `min J = ${Number(sm.min_jacobian).toFixed(4)} | folding = ${sm.folding_voxel_count ?? 0}`
+          : "J > 0 enforced";
+      }
+      if ($("verifSdcMetrics")) {
+        $("verifSdcMetrics").textContent = sm?.ncc_after != null
+          ? `NCC ${Number(sm.ncc_before).toFixed(4)} → ${Number(sm.ncc_after).toFixed(4)}`
+          : "No external SDC validation summary";
+      }
+      if ($("verifSdcAuthStatus")) $("verifSdcAuthStatus").textContent = sdc.real_data_authorization_status || "NOT_AUTHORIZED";
+      const sdcWarn = $("verifSdcWarnings");
+      if (sdcWarn) {
+        const items = Array.isArray(sdc.warnings) ? sdc.warnings : [];
+        sdcWarn.innerHTML = items.map((w) => `<li>${escapeHtml(w)}</li>`).join("");
+      }
+    }
+
+    const def = data.defacing;
+    if (def) {
+      if ($("verifDefaceBadge")) $("verifDefaceBadge").textContent = def.badge || data.defacing_badge || "DEFACING STATUS";
+      if ($("verifDefaceStatus")) $("verifDefaceStatus").textContent = def.status || "—";
+      if ($("verifDefaceAlgo")) $("verifDefaceAlgo").textContent = def.selected_algorithm || "none";
+      if ($("verifDefaceVersion")) {
+        $("verifDefaceVersion").textContent = def.algorithm_version || (def.pydeface_available ? "installed" : "unavailable");
+      }
+      if ($("verifDefaceHashes")) $("verifDefaceHashes").textContent = def.input_output_hashes || "—";
+      if ($("verifDefaceModality")) $("verifDefaceModality").textContent = def.anatomical_modality || "T1w";
+      if ($("verifDefaceMask")) $("verifDefaceMask").textContent = def.defacing_mask_availability || "Not available";
+      if ($("verifDefaceOutputVal")) $("verifDefaceOutputVal").textContent = def.output_validation_status || "—";
+      if ($("verifDefaceMetaStatus")) $("verifDefaceMetaStatus").textContent = def.metadata_sanitization_status || "—";
+      if ($("verifDefacePrivacyStatus")) $("verifDefacePrivacyStatus").textContent = def.privacy_audit_status || "—";
+      if ($("verifDefaceManualReview")) {
+        $("verifDefaceManualReview").textContent = def.manual_visual_review_required
+          ? "REQUIRED (Manual Visual Review)"
+          : "Approved";
+      }
+      const defWarn = $("verifDefaceWarnings");
+      if (defWarn) {
+        const allItems = [
+          ...(Array.isArray(def.warnings) ? def.warnings : []),
+          ...(Array.isArray(def.failure_reasons) ? def.failure_reasons : []),
+        ];
+        defWarn.innerHTML = (allItems.length ? allItems : ["No warnings recorded."])
+          .map((w) => `<li>${escapeHtml(w)}</li>`)
+          .join("");
+      }
+    }
+  } catch (err) {
+    // Non-blocking
+  }
+}
 
 function renderIntakeResult(sessionId, result) {
-  $("intakeResult").classList.remove("hidden");
-  $("intakeResultTitle").textContent = `${result.kind === "report" ? "Report extraction" : "MRI scan validation"} · ${result.status || result.validation?.status || result.report_extraction?.status || "COMPLETE"}`;
-  $("intakeResultText").textContent = JSON.stringify({ session_id: sessionId, ...result }, null, 2);
+  $("intakeResult")?.classList.remove("hidden");
+  if ($("intakeResultTitle")) {
+    $("intakeResultTitle").textContent = `${result.kind === "report" ? "Report extraction" : "MRI scan validation"} · ${result.status || result.validation?.status || result.report_extraction?.status || "COMPLETE"}`;
+  }
+  if ($("intakeResultText")) {
+    $("intakeResultText").textContent = JSON.stringify({ session_id: sessionId, ...result }, null, 2);
+  }
   const links = $("intakeArtifactLinks");
+  if (!links) return;
   links.replaceChildren();
 
-  // If BIDS conversion ZIP is available, offer direct download
   const downloadZip = result.download_zip_filename || result.dicom_conversion?.download_zip_filename;
-  if (downloadZip) {
+  if (downloadZip && typeof document !== "undefined") {
     const zipBtn = document.createElement("a");
     zipBtn.className = "download-bids-btn";
     zipBtn.href = `/api/intake/sessions/${encodeURIComponent(sessionId)}/download_bids`;
@@ -358,25 +1140,32 @@ function renderIntakeResult(sessionId, result) {
   }
 
   const reports = result.report_extraction?.files || [];
-  reports.filter((item) => item.text_artifact).forEach((item) => {
-    const link = document.createElement("a");
-    const filename = item.text_artifact.split("/").pop();
-    link.href = `/api/intake/sessions/${encodeURIComponent(sessionId)}/artifacts/${encodeURIComponent(filename)}`;
-    link.textContent = `Download extracted text: ${item.filename}`;
-    link.target = "_blank";
-    link.rel = "noopener";
-    links.appendChild(link);
-  });
-  $("intakeResult").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  if (typeof document !== "undefined") {
+    reports
+      .filter((item) => item.text_artifact)
+      .forEach((item) => {
+        const link = document.createElement("a");
+        const filename = item.text_artifact.split("/").pop();
+        link.href = `/api/intake/sessions/${encodeURIComponent(sessionId)}/artifacts/${encodeURIComponent(filename)}`;
+        link.textContent = `Download extracted text: ${item.filename}`;
+        link.target = "_blank";
+        link.rel = "noopener";
+        links.appendChild(link);
+      });
+  }
 }
 
 function renderDicomInspection(sessionId, data) {
-  currentDicomSessionId = sessionId;
+  state.currentDicomSessionId = sessionId;
   const workbench = $("dicomWorkbench");
+  if (!workbench) return;
   workbench.classList.remove("hidden");
-  $("dicomSessionInfo").textContent = `Session: ${sessionId} · Detected ${data.series_count || 0} series (dcm2niix: ${data.dcm2niix_version || "available"}).`;
+  if ($("dicomSessionInfo")) {
+    $("dicomSessionInfo").textContent = `Session: ${sessionId} · Detected ${data.series_count || 0} series (dcm2niix: ${data.dcm2niix_version || "available"}).`;
+  }
 
   const tbody = $("dicomSeriesTableBody");
+  if (!tbody) return;
   tbody.replaceChildren();
 
   let hasAmbiguous = false;
@@ -389,48 +1178,48 @@ function renderDicomInspection(sessionId, data) {
     let badgeClass = "badge-other";
     if (s.candidate_scan_type === "T1w") badgeClass = "badge-t1";
     else if (s.candidate_scan_type === "BOLD") badgeClass = "badge-bold";
+
     if (s.classification_ambiguous) {
-      badgeClass = "badge-ambiguous";
       hasAmbiguous = true;
-      ambiguityReasons.push(`Series ${s.series_number || s.series_id}: ${s.ambiguity_reason || "classification ambiguous"}`);
+      ambiguityReasons.push(`Series ${s.series_number || s.series_crc}: ${s.ambiguity_reason || "ambiguous modality"}`);
     }
 
-    const dimsText = s.dimensions && s.dimensions.length ? s.dimensions.join(" × ") : "—";
-    const trText = s.repetition_time != null ? `${s.repetition_time} s` : "—";
+    const trText = s.repetition_time_ms ? `${(s.repetition_time_ms / 1000).toFixed(2)}s` : "—";
+    const dimsText = s.dimensions ? s.dimensions.join("×") : "—";
     const crcVal = s.series_crc || s.series_id || "—";
     const sNumVal = s.series_number != null ? s.series_number : "—";
 
     tr.innerHTML = `
-      <td><strong>${sNumVal}</strong></td>
+      <td><strong>${escapeHtml(sNumVal)}</strong></td>
       <td><code class="crc-tag">${escapeHtml(String(crcVal))}</code></td>
-      <td><div><strong>${escapeHtml(s.series_description || "Series")}</strong></div><small style="color:#788ea8">${escapeHtml(s.protocol_name || "")}</small></td>
-      <td>${s.image_count || 1}</td>
+      <td><div><strong>${escapeHtml(s.series_description || "Series")}</strong></div><small class="protocol-sub">${escapeHtml(s.protocol_name || "")}</small></td>
+      <td>${escapeHtml(s.image_count || 1)}</td>
       <td>${escapeHtml(dimsText)}</td>
       <td>${escapeHtml(s.modality || "MR")}</td>
       <td>${escapeHtml(trText)}</td>
       <td><span class="badge ${badgeClass}">${escapeHtml(s.candidate_scan_type)}</span></td>
-      <td style="text-align:center"><input type="radio" name="dicomT1wRadio" value="${escapeHtml(String(crcVal))}" ${s.candidate_scan_type === "T1w" && !s.classification_ambiguous ? "checked" : ""}></td>
-      <td style="text-align:center"><input type="checkbox" name="dicomBoldCheckbox" value="${escapeHtml(String(crcVal))}" ${s.candidate_scan_type === "BOLD" ? "checked" : ""}></td>
+      <td class="text-center"><input type="radio" name="dicomT1wRadio" value="${escapeHtml(String(crcVal))}" ${s.candidate_scan_type === "T1w" && !s.classification_ambiguous ? "checked" : ""}></td>
+      <td class="text-center"><input type="checkbox" name="dicomBoldCheckbox" value="${escapeHtml(String(crcVal))}" ${s.candidate_scan_type === "BOLD" ? "checked" : ""}></td>
     `;
     tbody.appendChild(tr);
   });
 
   if (hasAmbiguous) {
-    $("dicomConfirmRow").classList.remove("hidden");
-    $("dicomAmbiguityText").textContent = ambiguityReasons.join(" · ");
-    $("dicomConfirmCheckbox").checked = false;
+    $("dicomConfirmRow")?.classList.remove("hidden");
+    if ($("dicomAmbiguityText")) $("dicomAmbiguityText").textContent = ambiguityReasons.join(" · ");
+    if ($("dicomConfirmCheckbox")) $("dicomConfirmCheckbox").checked = false;
   } else {
-    $("dicomConfirmRow").classList.add("hidden");
-    $("dicomConfirmCheckbox").checked = true;
+    $("dicomConfirmRow")?.classList.add("hidden");
+    if ($("dicomConfirmCheckbox")) $("dicomConfirmCheckbox").checked = true;
   }
-
-  workbench.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 async function inspectDicom(sessionId) {
   const progress = $("intakeProgress");
-  progress.classList.remove("hidden");
-  progress.textContent = "Inspecting DICOM files with dcm2niix (inspect-only, no images converted)…";
+  if (progress) {
+    progress.classList.remove("hidden", "is-auth-blocked");
+    progress.textContent = "Inspecting DICOM files with dcm2niix (inspect-only, no images converted)…";
+  }
   try {
     const data = await api(`/api/intake/sessions/${encodeURIComponent(sessionId)}/inspect_dicom`, {
       method: "POST",
@@ -439,15 +1228,15 @@ async function inspectDicom(sessionId) {
       showToast(data.errors.join("; "));
     }
     renderDicomInspection(sessionId, data);
-    progress.textContent = `DICOM inspection complete · ${data.series_count || 0} series identified.`;
+    if (progress) progress.textContent = `DICOM inspection complete · ${data.series_count || 0} series identified.`;
   } catch (err) {
-    progress.textContent = `DICOM inspection failed: ${err.message}`;
+    if (progress) progress.textContent = `DICOM inspection failed: ${err.message}`;
     showToast(err.message);
   }
 }
 
 async function convertDicom() {
-  if (!currentDicomSessionId) {
+  if (!state.currentDicomSessionId) {
     return showToast("No active DICOM session selected.");
   }
   const t1Radio = document.querySelector('input[name="dicomT1wRadio"]:checked');
@@ -459,12 +1248,12 @@ async function convertDicom() {
     return showToast("Select at least one resting-state BOLD series.");
   }
 
-  const subjectId = ($("bidsSubjectInput").value || "").trim();
+  const subjectId = ($("bidsSubjectInput")?.value || "").trim();
   if (!subjectId) {
     return showToast("Enter a BIDS Subject ID (e.g. sub-001).");
   }
-  const sessionIdLabel = ($("bidsSessionInput").value || "").trim();
-  const confirmAmbiguous = $("dicomConfirmCheckbox").checked;
+  const sessionIdLabel = ($("bidsSessionInput")?.value || "").trim();
+  const confirmAmbiguous = Boolean($("dicomConfirmCheckbox")?.checked);
 
   const boldSeries = boldCheckboxes.map((cb, idx) => ({
     series_id: cb.value,
@@ -481,21 +1270,24 @@ async function convertDicom() {
   };
 
   const progress = $("intakeProgress");
-  progress.classList.remove("hidden");
-  progress.style.borderColor = "";
-  progress.style.color = "";
-  progress.textContent = `Converting series to BIDS (${subjectId}): executing dcm2niix anonymization and NIfTI compression…`;
+  if (progress) {
+    progress.classList.remove("hidden", "is-auth-blocked");
+    progress.textContent = `Converting series to BIDS (${subjectId}): executing dcm2niix anonymization and NIfTI compression…`;
+  }
 
   const btn = $("convertDicomButton");
-  btn.disabled = true;
+  if (btn) btn.disabled = true;
   try {
-    const result = await api(`/api/intake/sessions/${encodeURIComponent(currentDicomSessionId)}/convert_dicom`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    renderIntakeResult(currentDicomSessionId, result);
-    progress.textContent = `Conversion and BIDS validation complete · ${subjectId}`;
+    const result = await api(
+      `/api/intake/sessions/${encodeURIComponent(state.currentDicomSessionId)}/convert_dicom`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }
+    );
+    renderIntakeResult(state.currentDicomSessionId, result);
+    if (progress) progress.textContent = `Conversion and BIDS validation complete · ${subjectId}`;
     showToast("DICOM converted to valid BIDS session successfully!");
   } catch (err) {
     const rawMsg = err?.message || "Unknown conversion error.";
@@ -507,15 +1299,14 @@ async function convertDicom() {
           ? rawMsg
           : `Conversion blocked: research authorization not approved for this dataset (${rawMsg})`)
       : `Conversion stopped: ${rawMsg}`;
-    progress.classList.remove("hidden");
-    if (isAuthBlocked) {
-      progress.style.borderColor = "#9e6428";
-      progress.style.color = "#ffbe6b";
+    if (progress) {
+      progress.classList.remove("hidden");
+      progress.classList.toggle("is-auth-blocked", isAuthBlocked);
+      progress.textContent = displayMsg;
     }
-    progress.textContent = displayMsg;
     showToast(displayMsg);
   } finally {
-    btn.disabled = false;
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -525,11 +1316,11 @@ async function uploadIntake(kind, files, button) {
     return;
   }
   const progress = $("intakeProgress");
-  button.disabled = true;
-  progress.classList.remove("hidden");
+  if (button) button.disabled = true;
+  if (progress) progress.classList.remove("hidden", "is-auth-blocked");
   let sessionId = null;
   try {
-    progress.textContent = "Creating a secure local intake session…";
+    if (progress) progress.textContent = "Creating a secure local intake session…";
     const created = await api("/api/intake/sessions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -543,7 +1334,9 @@ async function uploadIntake(kind, files, button) {
       if (fnameLower.endsWith(".dcm") || fnameLower.endsWith(".ima") || fnameLower.endsWith(".zip")) {
         hasDicom = true;
       }
-      progress.textContent = `Uploading ${index + 1} of ${files.length}: ${file.name} (${(file.size / 1048576).toFixed(1)} MB)…`;
+      if (progress) {
+        progress.textContent = `Uploading ${index + 1} of ${files.length}: ${file.name} (${(file.size / 1048576).toFixed(1)} MB)…`;
+      }
       await api(`/api/intake/sessions/${encodeURIComponent(sessionId)}/files`, {
         method: "POST",
         headers: {
@@ -553,64 +1346,33 @@ async function uploadIntake(kind, files, button) {
         body: file,
       });
     }
-    progress.textContent = kind === "scan"
-      ? "Checking NIfTI dimensions, BOLD metadata and required scan pairing…"
-      : "Extracting report text with locally installed PDF/OCR tools…";
+    if (progress) {
+      progress.textContent = kind === "scan"
+        ? "Checking NIfTI dimensions, BOLD metadata and required scan pairing…"
+        : "Extracting report text with locally installed PDF/OCR tools…";
+    }
     const action = kind === "scan" ? "validate" : "process-reports";
     const result = await api(`/api/intake/sessions/${encodeURIComponent(sessionId)}/${action}`, {
       method: "POST",
     });
     renderIntakeResult(sessionId, result);
 
-    // If DICOM series were staged, automatically trigger DICOM inspection
     if (kind === "scan" && (hasDicom || result.validation?.dicom_file_count > 0 || result.validation?.status === "DICOM_SERIES_STAGED")) {
       await inspectDicom(sessionId);
     }
 
-    progress.textContent = `Intake complete · session ${sessionId}`;
+    if (progress) progress.textContent = `Intake complete · session ${sessionId}`;
     showToast(kind === "scan" ? "MRI files uploaded and validation completed." : "Report upload and extraction completed.");
     await refreshStagedSessions();
   } catch (error) {
-    progress.textContent = sessionId
-      ? `Upload stopped. Intake session ${sessionId} was retained for review. ${error.message}`
-      : `Could not create intake session. ${error.message}`;
+    if (progress) {
+      progress.textContent = sessionId
+        ? `Upload stopped. Intake session ${sessionId} was retained for review. ${error.message}`
+        : `Could not create intake session. ${error.message}`;
+    }
     showToast(error.message);
   } finally {
-    button.disabled = false;
-  }
-}
-
-async function startRun(event) {
-  event.preventDefault();
-  const button = $("runButton");
-  button.disabled = true;
-  button.textContent = "Starting synthetic pipeline…";
-  const payload = {
-    n_subjects: Number($("nSubjects").value),
-    t_vol: Number($("tVol").value),
-    seed: Number($("seed").value),
-    atlas_mode: $("atlasMode").value,
-    model_inference: $("modelInference").checked,
-  };
-  try {
-    const started = await api("/api/runs", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    state.selectedRunId = started.cohort_id;
-    state.selectedSubjectId = null;
-    state._lastDetailRun = null;
-    $("resultsSection").classList.remove("hidden");
-    clearSubjectView();
-    await refreshRuns();
-    $("resultsSection").scrollIntoView({ behavior: "smooth", block: "start" });
-    showToast("Synthetic MRI cohort started.");
-  } catch (error) {
-    showToast(error.message);
-  } finally {
-    button.disabled = false;
-    button.innerHTML = '<span class="button-play">▶</span> Run MRI pipeline <span class="button-arrow">→</span>';
+    if (button) button.disabled = false;
   }
 }
 
@@ -642,298 +1404,147 @@ async function refreshStagedSessions() {
   }
 }
 
-async function refreshAuthorizationStatus() {
-  try {
-    const auth = await api("/api/authorization");
-    if ($("authExecPolicy")) $("authExecPolicy").textContent = auth.execution_policy || "STRICTLY_SYNTHETIC_ONLY";
-    if ($("authOverallState")) $("authOverallState").textContent = auth.authorization_status || "NOT_AUTHORIZED";
-    if ($("authDatasetStatus")) $("authDatasetStatus").textContent = `${auth.dataset_authorization_status || "PENDING"} (${auth.dataset_id || "sub-01"})`;
-    if ($("authSignatureStatus")) $("authSignatureStatus").textContent = auth.signature_status || "MISSING_SIGNATURE";
-    if ($("authApprovalRef")) $("authApprovalRef").textContent = auth.institutional_approval_reference || auth.approval_reference_status || "PENDING_APPROVAL_REFERENCE";
-    if ($("authExpiryStatus")) $("authExpiryStatus").textContent = auth.expiry_status || "NO_EXPIRY_DATE";
-    if ($("statPendingCount")) $("statPendingCount").textContent = auth.pending_items_count ?? 23;
-    if ($("authBadge")) $("authBadge").textContent = auth.badge || "REAL DATA PROCESSING LOCKED";
-
-    const blockersList = $("authBlockersList");
-    if (blockersList && auth.blockers) {
-      blockersList.innerHTML = auth.blockers.map((b) => `<li>${escapeHtml(b)}</li>`).join("");
-    }
-
-    const readiness = auth.evidence_readiness;
-    if (readiness) {
-      if ($("authReadinessStateBadge")) {
-        $("authReadinessStateBadge").textContent = `${readiness.display_readiness_state || "PENDING"} (${readiness.overall_authorization_state || "NOT_AUTHORIZED"})`;
-      }
-      if ($("authReadinessIec")) $("authReadinessIec").textContent = readiness.iec_evidence_status || "PENDING";
-      if ($("authReadinessDua")) $("authReadinessDua").textContent = readiness.dataset_dua_status || "PENDING";
-      if ($("authReadinessInst")) $("authReadinessInst").textContent = readiness.institutional_authorization_status || "PENDING";
-      if ($("authReadinessPrivacy")) $("authReadinessPrivacy").textContent = readiness.privacy_infosec_status || "PENDING";
-      if ($("authReadinessParticipant")) $("authReadinessParticipant").textContent = readiness.participant_scope_status || "PENDING (0/6 pilot)";
-      if ($("authReadinessProtocolExpiry")) {
-        $("authReadinessProtocolExpiry").textContent = `${readiness.protocol_version || "PoC-V2-23stage"} · ${readiness.evidence_expiry_state || "NO_EXPIRY_DATE"}`;
-      }
-      const outList = $("authReadinessOutstanding");
-      if (outList && Array.isArray(readiness.outstanding_requirements)) {
-        outList.innerHTML = readiness.outstanding_requirements.map((req) => `<li>${escapeHtml(req)}</li>`).join("");
-      }
-    }
-  } catch (err) {
-    if ($("authBlockersList")) {
-      $("authBlockersList").innerHTML = "<li>Could not fetch research authorization status from server.</li>";
-    }
+function populateRoiSelector() {
+  const select = $("roiSelect");
+  if (!select || select.options.length > 0 || typeof document === "undefined") return;
+  for (let roi = 1; roi <= 200; roi++) {
+    const option = document.createElement("option");
+    option.value = String(roi);
+    option.textContent = `ROI ${String(roi).padStart(3, "0")}`;
+    if (roi === 1) option.selected = true;
+    select.appendChild(option);
   }
 }
 
-async function refreshPilotReadiness() {
-  try {
-    const pilot = await api("/api/pilot/readiness");
-    if ($("pilotPersistentWarning")) {
-      $("pilotPersistentWarning").textContent = pilot.persistent_warning || "REAL-DATA PILOT BLOCKED — INSTITUTIONAL AUTHORIZATION NOT GRANTED";
-    }
-    if ($("pilotSlotsCount")) $("pilotSlotsCount").textContent = String(pilot.pilot_slots_count ?? 6);
-    if ($("pilotSynthStatus")) $("pilotSynthStatus").textContent = pilot.synthetic_execution_status || "READY_FOR_SYNTHETIC_DRY_RUN";
-    if ($("pilotAuthStatus")) {
-      $("pilotAuthStatus").textContent = `${pilot.authorization_status || "NOT_AUTHORIZED"} (${pilot.readiness_state || "PENDING_EVIDENCE"})`;
-    }
-    if ($("pilotQcSummary")) $("pilotQcSummary").textContent = pilot.qc_threshold_status || "QC_THRESHOLDS_PENDING_SUPERVISOR_APPROVAL";
+function bindEvents() {
+  if (typeof document === "undefined") return;
 
-    const dry = pilot.latest_dry_run;
-    if ($("pilotResourceSummary")) {
-      $("pilotResourceSummary").textContent = dry
-        ? `${dry.succeeded ?? 0}/${dry.total_subjects ?? 6} OK · max ${dry.max_peak_rss_gb ?? "—"} GB · ${dry.total_runtime_seconds ?? "—"} s`
-        : "No synthetic dry run recorded yet";
-    }
+  document.querySelectorAll("[data-switch-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.switchTab));
+  });
 
-    const avail = pilot.tool_availability || {};
-    const presentCount = Object.values(avail).filter(Boolean).length;
-    const totalTools = Object.keys(avail).length || 7;
-    if ($("pilotToolsSummary")) {
-      $("pilotToolsSummary").textContent = `${presentCount}/${totalTools} host tools present (dcm2niix=${avail.dcm2niix ? "yes" : "no"})`;
-    }
+  document.querySelectorAll(".wb-nav-item[data-nav]").forEach((link) => {
+    link.addEventListener("click", () => setNav(link));
+  });
 
-    const warnEl = $("pilotToolWarningsList");
-    if (warnEl) {
-      const items = [...(Array.isArray(pilot.missing_tool_warnings) ? pilot.missing_tool_warnings : [])];
-      if (dry && Array.isArray(dry.failures) && dry.failures.length) {
-        dry.failures.forEach((f) => items.push(`Dry-run failure (${f.subject_id}): ${f.error}`));
+  $("runForm")?.addEventListener("submit", startRun);
+  $("resumeSessionButton")?.addEventListener("click", () => {
+    const sel = $("existingSessionSelect")?.value;
+    if (!sel) return showToast("Select a staged session first.");
+    inspectDicom(sel);
+  });
+  $("uploadZipButton")?.addEventListener("click", () => {
+    const files = $("sessionZipInput")?.files;
+    if (!files || files.length !== 1) return showToast("Choose one complete MRI session ZIP.");
+    uploadIntake("scan", files, $("uploadZipButton"));
+  });
+  $("uploadFilesButton")?.addEventListener("click", () => {
+    uploadIntake("scan", $("scanFilesInput")?.files, $("uploadFilesButton"));
+  });
+  $("uploadReportsButton")?.addEventListener("click", () => {
+    uploadIntake("report", $("reportFilesInput")?.files, $("uploadReportsButton"));
+  });
+  $("closeDicomWorkbench")?.addEventListener("click", () => $("dicomWorkbench")?.classList.add("hidden"));
+  $("convertDicomButton")?.addEventListener("click", convertDicom);
+  $("inspectDicomAgainButton")?.addEventListener("click", () => {
+    if (state.currentDicomSessionId) inspectDicom(state.currentDicomSessionId);
+  });
+  $("closeIntakeResult")?.addEventListener("click", () => $("intakeResult")?.classList.add("hidden"));
+  $("refreshRuns")?.addEventListener("click", refreshRuns);
+  $("subjectSelect")?.addEventListener("change", (event) => loadSubject(event.target.value));
+  $("roiSelect")?.addEventListener("change", () => {
+    state.selectedRois = { roiA: Number($("roiSelect")?.value || 1), roiB: null };
+    loadTimeseries().catch((e) => showToast(e.message));
+  });
+  $("heatmapCanvas")?.addEventListener("mousemove", handleHeatmapHover);
+  $("heatmapCanvas")?.addEventListener("click", (event) => {
+    handleHeatmapClick(event).catch((e) => showToast(e.message));
+  });
+  $("viewRunLog")?.addEventListener("click", async () => {
+    if (!state.selectedRunId) return;
+    try {
+      const result = await api(`/api/runs/${encodeURIComponent(state.selectedRunId)}/log`);
+      if ($("runLogText")) {
+        $("runLogText").textContent = result.available ? result.text : "No runner log has been written yet.";
       }
-      if (!items.length) items.push("All external binaries detected on host.");
-      warnEl.innerHTML = items.map((w) => `<li>${escapeHtml(w)}</li>`).join("");
+      $("runLogPanel")?.classList.remove("hidden");
+    } catch (error) {
+      showToast(error.message);
     }
-
-    const body = $("pilotSlotsBody");
-    if (body && Array.isArray(pilot.slots)) {
-      body.innerHTML = pilot.slots.map((slot) => {
-        const synthLabel = slot.synthetic_status || slot.pipeline_status || "PENDING";
-        const qcText = slot.n_rois != null
-          ? `${slot.n_rois} ROIs / ${(slot.n_connectivity_features ?? 0).toLocaleString()} edges`
-          : (slot.qc_status || "PENDING");
-        const resText = slot.error
-          ? `ERROR: ${slot.error}`
-          : (slot.runtime_seconds != null ? `${slot.runtime_seconds} s · ${slot.peak_rss_gb ?? "—"} GB` : "Pending dry run");
-        return `<tr>
-          <td><strong>${escapeHtml(slot.placeholder_id)}</strong></td>
-          <td><span class="status-tag status-failed">${escapeHtml(slot.authorization_status || "PENDING_NOT_AUTHORIZED")}</span></td>
-          <td>${escapeHtml(synthLabel)}</td>
-          <td>${escapeHtml(slot.stc_status || "—")}</td>
-          <td>${escapeHtml(slot.sdc_status || "—")}</td>
-          <td>${escapeHtml(slot.defacing_status || "—")}</td>
-          <td>${escapeHtml(qcText)}</td>
-          <td>${escapeHtml(resText)}</td>
-        </tr>`;
-      }).join("");
-    }
-  } catch (err) {
-    // Non-blocking
-  }
-}
-
-async function refreshPipelineVerification() {
-  try {
-    const data = await api("/api/pipeline/verification");
-    if ($("verificationBadge")) $("verificationBadge").textContent = data.badge || "SYNTHETIC PIPELINE VERIFIED";
-    if ($("verifPipelineStatus")) $("verifPipelineStatus").textContent = `VERIFIED (${data.stages_verified}/${data.stages_total} Stages)`;
-    if ($("pipelineStagePill")) $("pipelineStagePill").textContent = `${data.stages_total || 23} STAGES`;
-    if ($("verifRealDataStatus")) $("verifRealDataStatus").textContent = data.safety_gate?.real_scan_pipeline_status || "LOCKED (Pending Auth)";
-    if ($("verifAtlasStatus")) $("verifAtlasStatus").textContent = `${data.parcellation?.atlas?.slice(0, 20) || "Craddock CC200"} (${data.parcellation?.rois || 200} ROIs)`;
-    if ($("verifFeaturesStatus")) $("verifFeaturesStatus").textContent = `${(data.parcellation?.edges || 19900).toLocaleString()} Edges (All Finite)`;
-
-    if (data.report && data.report.correlation_recovery) {
-      const cr = data.report.correlation_recovery;
-      if ($("verifCorrPos")) $("verifCorrPos").textContent = `r = +${cr.positive_pair.recovered_pearson_r.toFixed(4)} (Target > 0.70) [PASSED]`;
-      if ($("verifCorrNeg")) $("verifCorrNeg").textContent = `r = ${cr.negative_pair.recovered_pearson_r.toFixed(4)} (Target < -0.65) [PASSED]`;
-    }
-
-    const stc = data.slice_timing;
-    if (stc) {
-      if ($("verifStcBadge")) $("verifStcBadge").textContent = stc.badge || data.slice_timing_badge || "SLICE-TIMING CORRECTION VERIFIED — SYNTHETIC ONLY";
-      if ($("verifStcStatus")) $("verifStcStatus").textContent = stc.status || "—";
-      if ($("verifStcTr")) $("verifStcTr").textContent = stc.tr_seconds == null ? "Configurable via BIDS TR" : `${stc.tr_seconds.toFixed(2)} s`;
-      if ($("verifStcSliceCount")) $("verifStcSliceCount").textContent = stc.slice_count == null ? "Per-axis NIfTI shape" : `${stc.slice_count} slices`;
-      if ($("verifStcDirection")) $("verifStcDirection").textContent = stc.acquisition_direction || "Header-validated";
-      if ($("verifStcRefTime")) {
-        $("verifStcRefTime").textContent = stc.reference_time_seconds == null
-          ? (stc.temporal_origin_shift_note || "+TR/2 offset")
-          : `${stc.reference_time_seconds.toFixed(2)} s (${stc.temporal_origin_shift_note || "+TR/2 shift"})`;
-      }
-      if ($("verifStcInterp")) $("verifStcInterp").textContent = stc.interpolation_method || "cubic_spline";
-      if ($("verifStcCorrectedSlices")) $("verifStcCorrectedSlices").textContent = stc.corrected_slices || "—";
-      const vm = stc.validation_metrics;
-      if ($("verifStcMetrics")) {
-        $("verifStcMetrics").textContent = vm
-          ? `RMSE ${vm.rmse_before.toFixed(4)} → ${vm.rmse_after.toFixed(5)} (${vm.rmse_reduction_percent.toFixed(2)}% drop) | r ≥ ${vm.pearson_r_after_mean.toFixed(5)}`
-          : "Run scripts/validate_step4_slice_timing.py to generate external metrics";
-      }
-      if ($("verifStcAuthStatus")) $("verifStcAuthStatus").textContent = stc.real_data_authorization_status || "NOT_AUTHORIZED (sub-01 PENDING)";
-      const warnList = $("verifStcWarnings");
-      if (warnList) {
-        const items = Array.isArray(stc.missing_metadata_warnings) && stc.missing_metadata_warnings.length
-          ? stc.missing_metadata_warnings
-          : ["Missing SliceTiming is never invented from TR."];
-        warnList.innerHTML = items.map((w) => `<li>${escapeHtml(w)}</li>`).join("");
-      }
-    }
-
-    const sdc = data.susceptibility_distortion;
-    if (sdc) {
-      if ($("verifSdcBadge")) $("verifSdcBadge").textContent = sdc.badge || data.susceptibility_distortion_badge || "SUSCEPTIBILITY DISTORTION CORRECTION VERIFIED — SYNTHETIC ONLY";
-      if ($("verifSdcStatus")) {
-        const stEl = $("verifSdcStatus");
-        stEl.textContent = sdc.status || "NOT_ASSESSED";
-        stEl.className = "auth-item-val";
-        if (String(sdc.status).startsWith("APPLIED_")) stEl.classList.add("sdc-status-applied");
-        else if (String(sdc.status).startsWith("SKIPPED_") || String(sdc.status).startsWith("MODULE_READY")) stEl.classList.add("sdc-status-skipped");
-        else if (String(sdc.status).startsWith("FAILED_")) stEl.classList.add("sdc-status-failed");
-      }
-      if ($("verifSdcAssoc")) $("verifSdcAssoc").textContent = sdc.bids_association || "B0FieldIdentifier / IntendedFor";
-      if ($("verifSdcPe")) {
-        const dirs = Array.isArray(sdc.pe_directions_verified) ? sdc.pe_directions_verified.join(", ") : "i, i-, j, j-, k, k-";
-        $("verifSdcPe").textContent = sdc.readout_time_seconds != null
-          ? `${sdc.primary_pe_direction || "j"} (${dirs}) · TRT=${sdc.readout_time_seconds} s`
-          : dirs;
-      }
-      if ($("verifSdcTools")) $("verifSdcTools").textContent = sdc.external_tools_summary || "—";
-      if ($("verifSdcPepolarStatus")) $("verifSdcPepolarStatus").textContent = sdc.pepolar_tool_status || "SKIPPED_TOOL_UNAVAILABLE";
-      const sm = sdc.validation_metrics;
-      if ($("verifSdcJacobian")) {
-        $("verifSdcJacobian").textContent = sm && sm.min_jacobian != null
-          ? `min J = ${Number(sm.min_jacobian).toFixed(4)} | folding = ${sm.folding_voxel_count ?? 0} voxels`
-          : "J > 0 enforced (SDCFoldingError fail-closed)";
-      }
-      if ($("verifSdcMetrics")) {
-        $("verifSdcMetrics").textContent = sm && sm.ncc_after != null
-          ? `NCC ${Number(sm.ncc_before).toFixed(4)} → ${Number(sm.ncc_after).toFixed(4)} | NMI ${Number(sm.nmi_before).toFixed(4)} → ${Number(sm.nmi_after).toFixed(4)} | Dice ${Number(sm.mask_dice_before).toFixed(4)} → ${Number(sm.mask_dice_after).toFixed(4)}`
-          : "Run scripts/validate_step5_sdc.py to generate external metrics";
-      }
-      if ($("verifSdcAuthStatus")) $("verifSdcAuthStatus").textContent = sdc.real_data_authorization_status || "NOT_AUTHORIZED (sub-01 PENDING)";
-      const sdcWarn = $("verifSdcWarnings");
-      if (sdcWarn) {
-        const items = Array.isArray(sdc.warnings) && sdc.warnings.length
-          ? sdc.warnings
-          : ["Missing external tools return SKIPPED_TOOL_UNAVAILABLE with zero fabricated warps."];
-        sdcWarn.innerHTML = items.map((w) => `<li>${escapeHtml(w)}</li>`).join("");
-      }
-    }
-
-    const def = data.defacing;
-    if (def) {
-      if ($("verifDefaceBadge")) $("verifDefaceBadge").textContent = def.badge || data.defacing_badge || "MRI DEFACING & PRIVACY AUDIT — SYNTHETIC ONLY";
-      if ($("verifDefaceStatus")) $("verifDefaceStatus").textContent = def.status || "SKIPPED_TOOL_UNAVAILABLE";
-      if ($("verifDefaceAlgo")) $("verifDefaceAlgo").textContent = def.selected_algorithm || "none";
-      if ($("verifDefaceVersion")) $("verifDefaceVersion").textContent = def.algorithm_version || (def.pydeface_available ? "installed" : "unavailable");
-      if ($("verifDefaceHashes")) $("verifDefaceHashes").textContent = def.input_output_hashes || "—";
-      if ($("verifDefaceModality")) $("verifDefaceModality").textContent = def.anatomical_modality || "T1w";
-      if ($("verifDefaceMask")) $("verifDefaceMask").textContent = def.defacing_mask_availability || "Not available";
-      if ($("verifDefaceOutputVal")) $("verifDefaceOutputVal").textContent = def.output_validation_status || "—";
-      if ($("verifDefaceMetaStatus")) $("verifDefaceMetaStatus").textContent = def.metadata_sanitization_status || "—";
-      if ($("verifDefacePrivacyStatus")) $("verifDefacePrivacyStatus").textContent = def.privacy_audit_status || "SKIPPED_TOOL_UNAVAILABLE";
-      if ($("verifDefaceManualReview")) {
-        $("verifDefaceManualReview").textContent = def.manual_visual_review_required
-          ? "REQUIRED (Manual Visual Orthoslice Review)"
-          : "Approved";
-      }
-      const defWarn = $("verifDefaceWarnings");
-      if (defWarn) {
-        const allItems = [
-          ...(Array.isArray(def.warnings) ? def.warnings : []),
-          ...(Array.isArray(def.failure_reasons) ? def.failure_reasons : []),
-        ];
-        defWarn.innerHTML = (allItems.length ? allItems : ["No warnings recorded."])
-          .map((w) => `<li>${escapeHtml(w)}</li>`)
-          .join("");
-      }
-    }
-  } catch (err) {
-    // Non-blocking
-  }
+  });
+  $("closeRunLog")?.addEventListener("click", () => $("runLogPanel")?.classList.add("hidden"));
 }
 
 async function init() {
+  populateRoiSelector();
+  clearSubjectView();
+
   try {
-    state.health = await api("/api/health");
-    $("serverStatus").textContent = "Local server online";
-    $("modelInference").disabled = !state.health.model_dir_available;
-    $("modelAvailability").textContent = state.health.model_dir_available
-      ? "Trusted frozen model mount detected. Predictions remain synthetic demonstrations."
-      : "Not configured. Runs will produce MRI and connectivity outputs without model inference.";
-    if (state.health.real_data_authorized !== false || state.health.execution_policy !== "STRICTLY_SYNTHETIC_ONLY") {
-      $("serverStatus").textContent = "Safety configuration error";
-      showToast("Unexpected server safety configuration. Run controls remain unavailable.");
-      $("runButton").disabled = true;
+    const health = await api("/api/health");
+    if (!health || typeof health !== "object" || !("execution_policy" in health)) {
+      throw new Error("Backend not connected");
     }
-    await refreshAuthorizationStatus();
-    await refreshPilotReadiness();
-    await refreshPipelineVerification();
-    await refreshRuns();
-    await refreshStagedSessions();
-    state.refreshTimer = setInterval(refreshRuns, 3000);
+    setOnlineState(health);
+    await Promise.all([
+      refreshAuthorizationStatus(),
+      refreshPilotReadiness(),
+      refreshPipelineVerification(),
+      refreshRuns(),
+      refreshStagedSessions(),
+    ]);
+    if (state.refreshTimer) clearInterval(state.refreshTimer);
+    if (typeof setInterval === "function") {
+      state.refreshTimer = setInterval(refreshRuns, 3000);
+      if (state.refreshTimer && typeof state.refreshTimer.unref === "function") {
+        state.refreshTimer.unref();
+      }
+    }
   } catch (error) {
-    $("serverStatus").textContent = "Offline";
-    showToast(`Dashboard API unavailable: ${error.message}`);
+    setOfflineState(error?.message || "Backend not connected");
   }
 }
 
-$("runForm").addEventListener("submit", startRun);
-$("resumeSessionButton")?.addEventListener("click", () => {
-  const sel = $("existingSessionSelect")?.value;
-  if (!sel) return showToast("Select a staged session first.");
-  inspectDicom(sel);
-});
-$("uploadZipButton").addEventListener("click", () => {
-  const files = $("sessionZipInput").files;
-  if (files.length !== 1) return showToast("Choose one complete MRI session ZIP.");
-  uploadIntake("scan", files, $("uploadZipButton"));
-});
-$("uploadFilesButton").addEventListener("click", () => {
-  uploadIntake("scan", $("scanFilesInput").files, $("uploadFilesButton"));
-});
-$("uploadReportsButton").addEventListener("click", () => {
-  uploadIntake("report", $("reportFilesInput").files, $("uploadReportsButton"));
-});
-$("closeDicomWorkbench").addEventListener("click", () => $("dicomWorkbench").classList.add("hidden"));
-$("convertDicomButton").addEventListener("click", convertDicom);
-$("inspectDicomAgainButton").addEventListener("click", () => {
-  if (currentDicomSessionId) inspectDicom(currentDicomSessionId);
-});
-$("closeIntakeResult").addEventListener("click", () => $("intakeResult").classList.add("hidden"));
-$("refreshRuns").addEventListener("click", refreshRuns);
-$("subjectSelect").addEventListener("change", (event) => loadSubject(event.target.value));
-$("roiSelect").addEventListener("change", () => loadTimeseries().catch((e) => showToast(e.message)));
-$("viewRunLog").addEventListener("click", async () => {
-  if (!state.selectedRunId) return;
-  try {
-    const result = await api(`/api/runs/${encodeURIComponent(state.selectedRunId)}/log`);
-    $("runLogText").textContent = result.available ? result.text : "No runner log has been written yet.";
-    $("runLogPanel").classList.remove("hidden");
-  } catch (error) {
-    showToast(error.message);
-  }
-});
-$("closeRunLog").addEventListener("click", () => $("runLogPanel").classList.add("hidden"));
-for (let roi = 1; roi <= 200; roi++) {
-  const option = document.createElement("option");
-  option.value = String(roi); option.textContent = `ROI ${String(roi).padStart(3, "0")}`;
-  if (roi === 1) option.selected = true;
-  $("roiSelect").appendChild(option);
+function bootstrapDashboard() {
+  if (state.initialized) return;
+  state.initialized = true;
+  bindEvents();
+  init();
 }
-init();
+
+if (typeof document !== "undefined" && typeof window !== "undefined") {
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bootstrapDashboard);
+  } else {
+    bootstrapDashboard();
+  }
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    state,
+    api,
+    bootstrapDashboard,
+    init,
+    bindEvents,
+    setOfflineState,
+    setOnlineState,
+    renderModel,
+    clearSubjectView,
+    clearConnectomeAndTimeseries,
+    handleHeatmapHover,
+    handleHeatmapClick,
+    loadConnectivity,
+    loadTimeseries,
+    loadTimeseriesPair,
+    loadSubject,
+    selectCohort,
+    refreshRuns,
+    refreshSelectedCohort,
+    refreshAuthorizationStatus,
+    refreshPilotReadiness,
+    refreshPipelineVerification,
+    startRun,
+    convertDicom,
+    switchView,
+  };
+}
