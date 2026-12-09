@@ -247,13 +247,24 @@ def test_synthetic_short_duration_flag_vs_real_data_240s_rule() -> None:
     assert res_real["short_duration_expected_synthetic"] is False
     assert res_real["real_data_duration_rule_would_reject"] is True
 
-    # Synthetic mode with clean motion: expected short duration is flagged, not a real motion failure
+    # Synthetic mode with clean motion: verdict remains REJECT with real_data_duration_rule_would_reject=True,
+    # and only dashboard pipeline_status is softened to PASSED (or WARN if FD/scrub warns)
     res_syn = evaluate_motion_qc(short_clean_params, tr_seconds=2.0, is_synthetic=True)
-    assert res_syn["verdict"] == "PASS"
+    assert res_syn["verdict"] == "REJECT"
     assert res_syn["pipeline_status"] == "PASSED"
     assert res_syn["is_synthetic_run"] is True
     assert res_syn["short_duration_expected_synthetic"] is True
     assert res_syn["real_data_duration_rule_would_reject"] is True
+    syn_txt = format_motion_qc_summary_text(res_syn)
+    assert "verdict remains REJECT" in syn_txt
+    assert "only dashboard pipeline_status is softened" in syn_txt
+
+    short_warn_params = _params_for_constant_step_fd(60, 0.3)
+    res_syn_warn = evaluate_motion_qc(short_warn_params, tr_seconds=2.0, is_synthetic=True)
+    assert res_syn_warn["verdict"] == "REJECT"
+    assert res_syn_warn["pipeline_status"] == "WARN"
+    assert res_syn_warn["short_duration_expected_synthetic"] is True
+    assert res_syn_warn["real_data_duration_rule_would_reject"] is True
 
     # Synthetic mode with excessive motion still rejects
     short_high_fd = _params_for_constant_step_fd(60, 0.6)
