@@ -294,6 +294,8 @@ class DashboardDataService:
             "slice_timing_correction": provenance.get("slice_timing_correction"),
             "susceptibility_distortion_correction": provenance.get("susceptibility_distortion_correction"),
             "defacing": provenance.get("defacing"),
+            "registration": provenance.get("registration"),
+            "registration_profile": (provenance.get("registration") or {}).get("profile"),
             "validation_gates": gates,
             "qc_threshold_status": "QC_THRESHOLDS_PENDING_SUPERVISOR_APPROVAL",
             "model_prediction": model_prediction,

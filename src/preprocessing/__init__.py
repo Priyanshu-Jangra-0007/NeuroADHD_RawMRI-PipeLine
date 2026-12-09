@@ -33,16 +33,20 @@ from src.preprocessing.qc import (
     validate_qc_grid_alignment,
 )
 from src.preprocessing.registration import (
+    DEFAULT_REGISTRATION_PROFILE,
+    REGISTRATION_PROFILES,
     apply_composed_sdc_volume,
     compose_sdc_transform,
     compose_transformations,
     compose_volume_transform,
     compute_spatial_dice,
     generate_functional_reference,
+    get_registration_profile,
     register_epi_to_t1w,
     register_t1w_to_mni,
     resample_4d_bold,
     resample_mask_to_target,
+    resolve_registration_profile,
 )
 from src.preprocessing.susceptibility_distortion import (
     APPLIED_SDC_STATUSES,
@@ -132,6 +136,10 @@ __all__ = [
     "compute_framewise_displacement",
     "build_friston_24_regressors",
     "generate_functional_reference",
+    "DEFAULT_REGISTRATION_PROFILE",
+    "REGISTRATION_PROFILES",
+    "get_registration_profile",
+    "resolve_registration_profile",
     "register_epi_to_t1w",
     "register_t1w_to_mni",
     "compose_transformations",

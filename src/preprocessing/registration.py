@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import gc
 import resource
-from typing import List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import nibabel as nib
 import numpy as np
@@ -22,6 +22,48 @@ from dipy.align.metrics import CCMetric
 from dipy.align.transforms import AffineTransform3D, RigidTransform3D
 from nilearn.masking import compute_brain_mask
 from scipy.ndimage import map_coordinates
+
+
+DEFAULT_REGISTRATION_PROFILE = "full"
+
+REGISTRATION_PROFILES: Dict[str, Dict[str, List[int]]] = {
+    "full": {
+        "epi_to_t1w_level_iters": [40, 20, 10],
+        "t1w_to_mni_affine_level_iters": [40, 20, 10],
+        "t1w_to_mni_syn_level_iters": [10, 5],
+    },
+    "fast": {
+        "epi_to_t1w_level_iters": [10],
+        "t1w_to_mni_affine_level_iters": [10],
+        "t1w_to_mni_syn_level_iters": [5],
+    },
+}
+
+
+def get_registration_profile(profile: str = DEFAULT_REGISTRATION_PROFILE) -> Dict[str, List[int]]:
+    """Return a copy of the iteration schedule defined for a named registration profile."""
+    if not isinstance(profile, str) or profile not in REGISTRATION_PROFILES:
+        valid = ", ".join(sorted(REGISTRATION_PROFILES))
+        raise ValueError(f"Unsupported registration profile '{profile}'. Expected one of: {valid}.")
+    return {key: list(values) for key, values in REGISTRATION_PROFILES[profile].items()}
+
+
+def resolve_registration_profile(
+    profile: str = DEFAULT_REGISTRATION_PROFILE,
+    *,
+    is_synthetic: bool,
+) -> Dict[str, Any]:
+    """Validate and resolve a named registration profile, refusing 'fast' outside synthetic runs."""
+    schedule = get_registration_profile(profile)
+    if profile != DEFAULT_REGISTRATION_PROFILE and not is_synthetic:
+        raise ValueError(
+            f"SAFETY VIOLATION: Registration profile '{profile}' is permitted only on strictly synthetic runs "
+            f"and is refused for real-data or non-synthetic execution. Use '{DEFAULT_REGISTRATION_PROFILE}'."
+        )
+    return {
+        "profile": profile,
+        **schedule,
+    }
 
 
 def check_process_memory_gb() -> float:
@@ -82,6 +124,7 @@ def register_epi_to_t1w(
     level_iters: Optional[List[int]] = None,
     nbins: int = 32,
     sampling_proportion: float = 0.3,
+    registration_profile: Optional[str] = None,
 ) -> Tuple[np.ndarray, AffineMap]:
     """Perform 3D rigid coregistration (6 DOF) of functional mean EPI to anatomical T1w volume.
 
@@ -92,11 +135,13 @@ def register_epi_to_t1w(
     t1w_brain : nib.Nifti1Image
         Static skull-stripped anatomical T1w image.
     level_iters : Optional[List[int]]
-        Multi-resolution pyramid iterations (default: [40, 20, 10]).
+        Multi-resolution pyramid iterations (default: ``REGISTRATION_PROFILES[DEFAULT_REGISTRATION_PROFILE]['epi_to_t1w_level_iters']``).
     nbins : int
         Number of histogram bins for mutual information metric.
     sampling_proportion : float
         Proportion of voxels sampled for metric calculation.
+    registration_profile : Optional[str]
+        Optional named profile ('full' or 'fast') used when ``level_iters`` is None.
 
     Returns
     -------
@@ -104,8 +149,11 @@ def register_epi_to_t1w(
         - 4x4 rigid transformation matrix mapping points in static T1w space to moving EPI space.
         - DIPY AffineMap object for applying the rigid transform.
     """
+    profile_cfg = get_registration_profile(
+        registration_profile if registration_profile is not None else DEFAULT_REGISTRATION_PROFILE
+    )
     if level_iters is None:
-        level_iters = [40, 20, 10]
+        level_iters = profile_cfg["epi_to_t1w_level_iters"]
 
     static_data = np.asanyarray(t1w_brain.dataobj, dtype=np.float32)
     moving_data = np.asanyarray(mean_epi.dataobj, dtype=np.float32)
@@ -150,6 +198,7 @@ def register_t1w_to_mni(
     affine_level_iters: Optional[List[int]] = None,
     syn_level_iters: Optional[List[int]] = None,
     step_length: float = 0.25,
+    registration_profile: Optional[str] = None,
 ) -> Tuple[np.ndarray, DiffeomorphicMap]:
     """Normalize subject skull-stripped T1w anatomical image into MNI152 standard space.
 
@@ -164,11 +213,13 @@ def register_t1w_to_mni(
     mni_template : nib.Nifti1Image
         Static reference MNI152 brain template.
     affine_level_iters : Optional[List[int]]
-        Multi-resolution iterations for affine stage (default: [40, 20, 10]).
+        Multi-resolution iterations for affine stage (default: ``REGISTRATION_PROFILES[DEFAULT_REGISTRATION_PROFILE]['t1w_to_mni_affine_level_iters']``).
     syn_level_iters : Optional[List[int]]
-        Multi-resolution iterations for nonlinear SyN stage (default: [10, 5]).
+        Multi-resolution iterations for nonlinear SyN stage (default: ``REGISTRATION_PROFILES[DEFAULT_REGISTRATION_PROFILE]['t1w_to_mni_syn_level_iters']``).
     step_length : float
         Gradient step length for SyN optimization (default: 0.25).
+    registration_profile : Optional[str]
+        Optional named profile ('full' or 'fast') used when iteration lists are None.
 
     Returns
     -------
@@ -176,10 +227,13 @@ def register_t1w_to_mni(
         - 4x4 affine matrix mapping MNI space to T1w space.
         - DiffeomorphicMap containing nonlinear SyN deformation fields.
     """
+    profile_cfg = get_registration_profile(
+        registration_profile if registration_profile is not None else DEFAULT_REGISTRATION_PROFILE
+    )
     if affine_level_iters is None:
-        affine_level_iters = [40, 20, 10]
+        affine_level_iters = profile_cfg["t1w_to_mni_affine_level_iters"]
     if syn_level_iters is None:
-        syn_level_iters = [10, 5]
+        syn_level_iters = profile_cfg["t1w_to_mni_syn_level_iters"]
 
     static_data = np.asanyarray(mni_template.dataobj, dtype=np.float32)
     moving_data = np.asanyarray(t1w_brain.dataobj, dtype=np.float32)

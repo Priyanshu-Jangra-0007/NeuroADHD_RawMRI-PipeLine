@@ -89,6 +89,8 @@ from src.preprocessing.qc import (
     generate_tissue_mask_qc_overlay,
 )
 from src.preprocessing.registration import (
+    DEFAULT_REGISTRATION_PROFILE,
+    REGISTRATION_PROFILES,
     check_process_memory_gb,
     compose_transformations,
     generate_functional_reference,
@@ -96,6 +98,7 @@ from src.preprocessing.registration import (
     register_t1w_to_mni,
     resample_4d_bold,
     resample_mask_to_target,
+    resolve_registration_profile,
 )
 from src.preprocessing.segmentation import (
     correct_bias_field,
@@ -908,6 +911,7 @@ def run_poc_v2_pipeline(
     defacing_algorithm: Optional[str] = None,
     pydeface_executable: Optional[Union[str, Path]] = None,
     defacing_runner: Optional[Callable[[list], Any]] = None,
+    registration_profile: str = DEFAULT_REGISTRATION_PROFILE,
 ) -> Dict[str, Any]:
     """Execute the complete 23-stage NeuroADHD PoC V2 preprocessing pipeline."""
     bold_path = Path(bold_path)
@@ -918,6 +922,11 @@ def run_poc_v2_pipeline(
     output_dir = Path(output_dir)
     if manifest_path is not None:
         manifest_path = Path(manifest_path)
+
+    reg_profile_cfg = resolve_registration_profile(
+        registration_profile,
+        is_synthetic=not allow_real_scans,
+    )
 
     start_time = time.time()
     start_rss = check_process_memory_gb()
@@ -933,7 +942,7 @@ def run_poc_v2_pipeline(
         print(f"[Memory Guard] OS Cgroup Memory Isolation: {os_memory_info['status']} ({os_memory_info['reason']})")
 
     # Safety Enforcement - fail closed across all inputs
-    check_safety_guards(
+    safety_status = check_safety_guards(
         subject_id=subject_id,
         bold_path=bold_path,
         t1w_path=t1w_path,
@@ -943,6 +952,15 @@ def run_poc_v2_pipeline(
         allow_real_scans=allow_real_scans,
         manifest_path=manifest_path,
         fmap_dir=fmap_dir,
+    )
+    is_verified_synthetic = (
+        isinstance(safety_status, dict)
+        and safety_status.get("status") == "VERIFIED_SYNTHETIC"
+        and not allow_real_scans
+    )
+    reg_profile_cfg = resolve_registration_profile(
+        registration_profile,
+        is_synthetic=is_verified_synthetic,
     )
 
     # Downstream ML Model verification (fail-closed early check)
@@ -975,6 +993,12 @@ def run_poc_v2_pipeline(
     print("=" * 75)
     print(f"NEUROADHD RAW MRI POC V2 PIPELINE EXECUTION [{subject_id}]")
     print(f"Timestamp UTC : {datetime.now(timezone.utc).isoformat()}")
+    print(
+        f"Reg Profile   : {reg_profile_cfg['profile']} "
+        f"(EPI->T1w={reg_profile_cfg['epi_to_t1w_level_iters']}, "
+        f"T1w->MNI affine={reg_profile_cfg['t1w_to_mni_affine_level_iters']}, "
+        f"SyN={reg_profile_cfg['t1w_to_mni_syn_level_iters']})"
+    )
     print(f"Staging Root  : {sub_out_dir}")
     print("=" * 75)
 
@@ -1325,7 +1349,15 @@ def run_poc_v2_pipeline(
         # -------------------------------------------------------------
         current_stage = "Stage 12: Coregistration"
         print("\n[Stage 12/23] Coregistering functional reference to anatomical brain (DIPY Rigid)...")
-        m_epi_to_t1w, _ = register_epi_to_t1w(mean_epi, t1_brain, level_iters=[10])
+        print(
+            f"  -> Registration profile '{reg_profile_cfg['profile']}': "
+            f"level_iters={reg_profile_cfg['epi_to_t1w_level_iters']}"
+        )
+        m_epi_to_t1w, _ = register_epi_to_t1w(
+            mean_epi,
+            t1_brain,
+            level_iters=list(reg_profile_cfg["epi_to_t1w_level_iters"]),
+        )
         print("  -> Coregistration rigid pullback matrix derived.")
 
         if sdc_res.corrected and sdc_displacement_vox is not None and sdc_res.unwarped_mean_3d is not None:
@@ -1370,8 +1402,16 @@ def run_poc_v2_pipeline(
         # -------------------------------------------------------------
         current_stage = "Stage 13: Nonlinear Normalization"
         print("\n[Stage 13/23] Computing T1w-to-MNI SyN nonlinear diffeomorphic registration...")
+        print(
+            f"  -> Registration profile '{reg_profile_cfg['profile']}': "
+            f"affine_level_iters={reg_profile_cfg['t1w_to_mni_affine_level_iters']}, "
+            f"syn_level_iters={reg_profile_cfg['t1w_to_mni_syn_level_iters']}"
+        )
         m_t1w_to_mni, syn_map = register_t1w_to_mni(
-            t1_brain, mni_img, affine_level_iters=[10], syn_level_iters=[5]
+            t1_brain,
+            mni_img,
+            affine_level_iters=list(reg_profile_cfg["t1w_to_mni_affine_level_iters"]),
+            syn_level_iters=list(reg_profile_cfg["t1w_to_mni_syn_level_iters"]),
         )
         print("  -> Diffeomorphic SyN mapping computed.")
 
@@ -1785,6 +1825,7 @@ def run_poc_v2_pipeline(
             "slice_timing_correction": stc_provenance_summary,
             "susceptibility_distortion_correction": sdc_provenance_summary,
             "defacing": defacing_provenance_summary,
+            "registration": dict(reg_profile_cfg),
             "validation_gates": validation_gates,
             "output_artifacts": output_artifacts_dict,
             "output_checksums": output_checksums,
@@ -1954,6 +1995,7 @@ def run_poc_v2_pipeline(
             "slice_timing": stc_provenance_summary,
             "susceptibility_distortion": sdc_provenance_summary,
             "defacing": defacing_provenance_summary,
+            "registration": dict(reg_profile_cfg),
             "provenance": provenance_dict,
         }
 
@@ -2120,8 +2162,19 @@ def main():
         choices=["auto", "quickshear", "pydeface"],
         help="Defacing algorithm: 'auto' (default), 'quickshear' (pure-Python), or 'pydeface'.",
     )
+    parser.add_argument(
+        "--registration-profile",
+        choices=tuple(REGISTRATION_PROFILES.keys()),
+        default=DEFAULT_REGISTRATION_PROFILE,
+        help=f"Registration iteration profile: 'full' (default, scientific specification) or 'fast' (synthetic runs only).",
+    )
 
     args = parser.parse_args()
+
+    resolve_registration_profile(
+        args.registration_profile,
+        is_synthetic=(args.mode == "synthetic" and not args.allow_real_scans),
+    )
 
     # Enforce Phase A.6 research authorization gate on CLI execution
     auth_gate = ResearchAuthorizationGate(base_dir=PROJECT_ROOT)
@@ -2174,6 +2227,7 @@ def main():
             strict_defacing=args.strict_defacing,
             require_export_ready=args.require_export_ready,
             defacing_algorithm=None if args.defacing_algorithm == "auto" else args.defacing_algorithm,
+            registration_profile=args.registration_profile,
         )
         print(f"\nExecution successful. Outputs verified at: {res['output_dir']}")
     else:

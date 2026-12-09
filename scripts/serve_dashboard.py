@@ -28,6 +28,10 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.intake.service import IntakeError, IntakeService, get_data_root
+from src.preprocessing.registration import (
+    DEFAULT_REGISTRATION_PROFILE,
+    REGISTRATION_PROFILES,
+)
 
 _REAL_POPEN = subprocess.Popen
 
@@ -651,6 +655,8 @@ class DashboardApplication:
             "registration": {
                 "epi_to_t1w": "3D Rigid Body (Mutual Information)",
                 "t1w_to_mni": "Symmetric Diffeomorphic Registration (SyN) + CCMetric",
+                "default_profile": DEFAULT_REGISTRATION_PROFILE,
+                "available_profiles": sorted(REGISTRATION_PROFILES.keys()),
                 "status": resolved["registration_status"],
             },
             "parcellation": {
@@ -1232,7 +1238,7 @@ class DashboardApplication:
         return False
 
     def start_run(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        allowed = {"n_subjects", "t_vol", "seed", "atlas_mode", "model_inference"}
+        allowed = {"n_subjects", "t_vol", "seed", "atlas_mode", "model_inference", "registration_profile"}
         if set(payload) - allowed:
             raise ValueError("Request contains unsupported fields.")
         try:
@@ -1250,6 +1256,9 @@ class DashboardApplication:
         atlas_mode = payload.get("atlas_mode", "synthetic_phantom")
         if atlas_mode not in ("synthetic_phantom", "canonical"):
             raise ValueError("Unsupported atlas mode.")
+        registration_profile = payload.get("registration_profile", "fast")
+        if not isinstance(registration_profile, str) or registration_profile not in REGISTRATION_PROFILES:
+            raise ValueError("Unsupported registration profile.")
         model_inference = payload.get("model_inference", False)
         if not isinstance(model_inference, bool):
             raise ValueError("model_inference must be a boolean.")
@@ -1276,6 +1285,7 @@ class DashboardApplication:
                 "--t-vol", str(t_vol),
                 "--seed", str(seed),
                 "--atlas-mode", atlas_mode,
+                "--registration-profile", registration_profile,
                 "--max-memory-gb", "2.5",
             ]
             if atlas_mode == "canonical":
@@ -1286,6 +1296,7 @@ class DashboardApplication:
             state = {
                 "cohort_id": cohort_id,
                 "status": "STARTING",
+                "registration_profile": registration_profile,
                 "started_utc": datetime.now(timezone.utc).isoformat(),
                 "exit_code": None,
                 "pid": None,
@@ -1302,6 +1313,7 @@ class DashboardApplication:
         return {
             "cohort_id": cohort_id,
             "status": "STARTING",
+            "registration_profile": registration_profile,
             "message": "Synthetic cohort queued. Pipeline execution is running in the background.",
             "execution_policy": "STRICTLY_SYNTHETIC_ONLY",
         }
@@ -1313,6 +1325,11 @@ class DashboardApplication:
         child_env["PYTHONUNBUFFERED"] = "1"
         try:
             with log_path.open("w", encoding="utf-8") as log_stream:
+                reg_prof = state.get("registration_profile", "fast")
+                log_stream.write(
+                    f"[Dashboard Launcher] cohort={cohort_id} registration_profile={reg_prof}\n"
+                )
+                log_stream.flush()
                 process = subprocess.Popen(
                     command,
                     cwd=PROJECT_ROOT,

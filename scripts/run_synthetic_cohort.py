@@ -29,6 +29,10 @@ from scripts.run_poc_v2 import (  # noqa: E402
     generate_synthetic_phantom_session,
     run_poc_v2_pipeline,
 )
+from src.preprocessing.registration import (  # noqa: E402
+    REGISTRATION_PROFILES,
+    resolve_registration_profile,
+)
 from src.validation.authorization_gate import ResearchAuthorizationGate  # noqa: E402
 
 MAX_COHORT_SIZE = 20
@@ -161,6 +165,9 @@ def _validate_config(config: Dict[str, Any]) -> None:
         raise ValueError(f"Unsupported cohort_profile '{profile}'.")
     if profile == "pilot_n6" and n_subjects != len(PILOT_N6_PROFILES):
         raise ValueError(f"pilot_n6 profile requires n_subjects={len(PILOT_N6_PROFILES)}.")
+    reg_profile = config.get("registration_profile", "fast")
+    if reg_profile not in REGISTRATION_PROFILES:
+        raise ValueError(f"Unsupported registration_profile '{reg_profile}'.")
 
 
 def _detect_host_tool_availability() -> Dict[str, bool]:
@@ -193,6 +200,7 @@ def _extract_subject_stage_summary(result: Dict[str, Any], run_output_dir: Path)
     stc = result.get("slice_timing") or provenance.get("slice_timing_correction") or {}
     sdc = result.get("susceptibility_distortion") or provenance.get("susceptibility_distortion_correction") or {}
     defacing = result.get("defacing") or provenance.get("defacing") or {}
+    reg = result.get("registration") or provenance.get("registration") or {}
 
     mean_fd_mm: Optional[float] = None
     max_fd_mm: Optional[float] = None
@@ -223,6 +231,7 @@ def _extract_subject_stage_summary(result: Dict[str, Any], run_output_dir: Path)
         "sdc_method": sdc.get("method"),
         "defacing_status": defacing.get("status"),
         "privacy_export_status": (defacing.get("privacy_export_gate") or {}).get("overall_status"),
+        "registration_profile": reg.get("profile"),
         "mean_fd_mm": mean_fd_mm,
         "max_fd_mm": max_fd_mm,
     }
@@ -356,6 +365,7 @@ def run_synthetic_cohort(
     resume: bool = False,
     continue_on_error: bool = False,
     cohort_profile: str = "standard",
+    registration_profile: str = "fast",
     mode: str = "synthetic",
     allow_real_scans: bool = False,
 ) -> Dict[str, Any]:
@@ -365,6 +375,10 @@ def run_synthetic_cohort(
     authorization.check_execution_allowed(
         requested_mode=mode,
         allow_real_scans=allow_real_scans,
+    )
+    reg_cfg = resolve_registration_profile(
+        registration_profile,
+        is_synthetic=(mode == "synthetic" and not allow_real_scans),
     )
 
     output_dir = Path(output_dir).expanduser().resolve()
@@ -378,6 +392,7 @@ def run_synthetic_cohort(
         "require_model_inference": bool(require_model_inference),
         "max_memory_gb": float(max_memory_gb),
         "enforce_container_memory": bool(enforce_container_memory),
+        "registration_profile": reg_cfg["profile"],
     }
     if cohort_profile != "standard":
         config["cohort_profile"] = cohort_profile
@@ -389,6 +404,12 @@ def run_synthetic_cohort(
     manifest["status"] = "RUNNING"
     manifest["updated_utc"] = _utc_now()
     _atomic_write_json(manifest_path, manifest)
+    print(
+        f"[Cohort Runner] registration_profile={reg_cfg['profile']} "
+        f"(EPI->T1w={reg_cfg['epi_to_t1w_level_iters']}, "
+        f"T1w->MNI affine={reg_cfg['t1w_to_mni_affine_level_iters']}, "
+        f"SyN={reg_cfg['t1w_to_mni_syn_level_iters']})"
+    )
 
     input_root = output_dir / "inputs"
     run_root = output_dir / "runs"
@@ -484,6 +505,7 @@ def run_synthetic_cohort(
                 "enforce_container_memory": config["enforce_container_memory"],
                 "model_dir": config["model_dir"],
                 "require_model_inference": config["require_model_inference"],
+                "registration_profile": config["registration_profile"],
             }
             if synthetic_paths.get("fmap_dir") is not None:
                 pipeline_kwargs["fmap_dir"] = synthetic_paths["fmap_dir"]
@@ -578,6 +600,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--resume", action="store_true", help="Resume the cohort recorded in output-dir.")
     parser.add_argument("--continue-on-error", action="store_true")
     parser.add_argument("--pilot-profile", action="store_true", help="Execute the 6-slot N=6 synthetic pilot dry-run profile.")
+    parser.add_argument(
+        "--registration-profile",
+        choices=tuple(REGISTRATION_PROFILES.keys()),
+        default="fast",
+        help="Registration iteration profile for synthetic cohorts ('fast' default for synthetic speed, or 'full').",
+    )
     return parser
 
 
@@ -600,6 +628,7 @@ def main() -> int:
             resume=args.resume,
             continue_on_error=args.continue_on_error,
             cohort_profile=cohort_profile,
+            registration_profile=args.registration_profile,
             mode=args.mode,
             allow_real_scans=args.allow_real_scans,
         )
