@@ -24,7 +24,9 @@ import numpy as np
 from src.preprocessing.motion import compute_framewise_displacement
 
 PROVISIONAL_NOTICE = "PROVISIONAL thresholds - not validated on real data"
-SPURIOUS_ROTATION_NOISE_FLOOR_DEG = 0.08
+MEASURED_IDENTICAL_VOLUME_TRANS_MM = 0.0454
+MEASURED_IDENTICAL_VOLUME_ROT_DEG = 0.2896
+MEASURED_IDENTICAL_VOLUME_FD_MM = 0.0
 STEP8_TODO_NOTE = (
     "TODO(Step 8): Motion QC verdict and scrubbed frame masks are produced for "
     "reporting only and are NOT yet wired into model feature extraction."
@@ -81,19 +83,17 @@ def validate_motion_qc_config(config: MotionQCConfig) -> None:
         )
 
 
-def compute_noise_floor_fd_contribution(head_radius_mm: float = 50.0) -> Dict[str, float]:
-    """Compute the FD contribution of the ~0.08 deg spurious rotation noise floor."""
+def compute_noise_floor_fd_contribution(head_radius_mm: float = 50.0) -> Dict[str, Any]:
+    """Return measured identical-volume noise floor metrics at the configured radius."""
     if not math.isfinite(float(head_radius_mm)) or float(head_radius_mm) <= 0.0:
         raise ValueError(f"head_radius_mm must be finite and > 0, got {head_radius_mm!r}")
-    rot_rad = math.radians(SPURIOUS_ROTATION_NOISE_FLOOR_DEG)
-    per_axis_mm = float(head_radius_mm) * rot_rad
-    three_axes_mm = 3.0 * per_axis_mm
     return {
-        "spurious_rotation_deg": SPURIOUS_ROTATION_NOISE_FLOOR_DEG,
-        "spurious_rotation_rad": rot_rad,
         "head_radius_mm": float(head_radius_mm),
-        "fd_per_axis_mm": per_axis_mm,
-        "fd_three_axes_mm": three_axes_mm,
+        "measured_identical_volume_max_trans_mm": MEASURED_IDENTICAL_VOLUME_TRANS_MM,
+        "measured_identical_volume_max_rot_deg": MEASURED_IDENTICAL_VOLUME_ROT_DEG,
+        "measured_identical_volume_fd_mm": MEASURED_IDENTICAL_VOLUME_FD_MM,
+        "measurement_scope": "deterministic_identical_copy_synthetic_phantom",
+        "real_scanner_noise_floor_known": False,
     }
 
 
@@ -102,6 +102,7 @@ def evaluate_motion_qc(
     *,
     tr_seconds: Optional[float],
     config: Optional[MotionQCConfig] = None,
+    is_synthetic: bool = False,
 ) -> Dict[str, Any]:
     """Evaluate Power-style FD motion QC thresholds and return a structured report.
 
@@ -131,41 +132,59 @@ def evaluate_motion_qc(
         and float(tr_seconds) > 0.0
     )
 
+    motion_reject_reasons: List[str] = []
+    warn_reasons: List[str] = []
+
+    if mean_fd_mm > float(cfg.warn_mean_fd_mm):
+        motion_reject_reasons.append(
+            f"mean FD {mean_fd_mm:.4f} mm > {cfg.warn_mean_fd_mm:.4f} mm"
+        )
+    elif mean_fd_mm > float(cfg.pass_mean_fd_mm):
+        warn_reasons.append(
+            f"mean FD {mean_fd_mm:.4f} mm in ({cfg.pass_mean_fd_mm:.4f}, {cfg.warn_mean_fd_mm:.4f}] mm"
+        )
+
+    if scrubbed_fraction > float(cfg.warn_scrub_fraction):
+        motion_reject_reasons.append(
+            f"scrubbed fraction {scrubbed_fraction:.4%} > {cfg.warn_scrub_fraction:.2%}"
+        )
+    elif scrubbed_fraction > float(cfg.pass_scrub_fraction):
+        warn_reasons.append(
+            f"scrubbed fraction {scrubbed_fraction:.4%} in "
+            f"({cfg.pass_scrub_fraction:.2%}, {cfg.warn_scrub_fraction:.2%}]"
+        )
+
+    short_duration_expected_synthetic = False
+    real_data_duration_rule_would_reject = False
+
     if not tr_valid:
-        verdict = "INCOMPLETE"
-        pipeline_status = "INCOMPLETE"
         usable_duration_s: Optional[float] = None
         tr_out: Optional[float] = None
-        reason = (
-            "TR (RepetitionTime) is missing or non-positive; usable duration after "
-            "scrubbing cannot be computed, so motion QC cannot pass."
-        )
+        if motion_reject_reasons:
+            verdict = "REJECT"
+            pipeline_status = "REJECTED_MOTION"
+            reason = (
+                "REJECT: "
+                + "; ".join(motion_reject_reasons)
+                + "; TR (RepetitionTime) is also missing or non-positive."
+            )
+        else:
+            verdict = "INCOMPLETE"
+            pipeline_status = "INCOMPLETE"
+            reason = (
+                "TR (RepetitionTime) is missing or non-positive; usable duration after "
+                "scrubbing cannot be computed, so motion QC cannot pass."
+            )
     else:
         tr_out = float(tr_seconds)
         usable_duration_s = float(usable_frames * tr_out)
-        reject_reasons: List[str] = []
-        warn_reasons: List[str] = []
+        duration_below_min = usable_duration_s < float(cfg.min_usable_duration_s)
+        real_data_duration_rule_would_reject = bool(duration_below_min)
+        reject_reasons = list(motion_reject_reasons)
 
-        if mean_fd_mm > float(cfg.warn_mean_fd_mm):
-            reject_reasons.append(
-                f"mean FD {mean_fd_mm:.4f} mm > {cfg.warn_mean_fd_mm:.4f} mm"
-            )
-        elif mean_fd_mm > float(cfg.pass_mean_fd_mm):
-            warn_reasons.append(
-                f"mean FD {mean_fd_mm:.4f} mm in ({cfg.pass_mean_fd_mm:.4f}, {cfg.warn_mean_fd_mm:.4f}] mm"
-            )
-
-        if scrubbed_fraction > float(cfg.warn_scrub_fraction):
-            reject_reasons.append(
-                f"scrubbed fraction {scrubbed_fraction:.4%} > {cfg.warn_scrub_fraction:.2%}"
-            )
-        elif scrubbed_fraction > float(cfg.pass_scrub_fraction):
-            warn_reasons.append(
-                f"scrubbed fraction {scrubbed_fraction:.4%} in "
-                f"({cfg.pass_scrub_fraction:.2%}, {cfg.warn_scrub_fraction:.2%}]"
-            )
-
-        if usable_duration_s < float(cfg.min_usable_duration_s):
+        if duration_below_min and is_synthetic and not motion_reject_reasons:
+            short_duration_expected_synthetic = True
+        elif duration_below_min:
             reject_reasons.append(
                 f"usable duration {usable_duration_s:.2f} s < {cfg.min_usable_duration_s:.2f} s"
             )
@@ -178,14 +197,28 @@ def evaluate_motion_qc(
             verdict = "WARN"
             pipeline_status = "WARN"
             reason = "WARN: " + "; ".join(warn_reasons)
+            if short_duration_expected_synthetic:
+                reason += (
+                    f" (expected short synthetic duration {usable_duration_s:.2f} s < "
+                    f"{cfg.min_usable_duration_s:.2f} s; 240 s rule applies to real-data mode)"
+                )
         else:
             verdict = "PASS"
             pipeline_status = "PASSED"
             reason = (
                 f"PASS: mean FD {mean_fd_mm:.4f} mm <= {cfg.pass_mean_fd_mm:.4f} mm, "
-                f"scrubbed fraction {scrubbed_fraction:.4%} <= {cfg.pass_scrub_fraction:.2%}, "
-                f"usable duration {usable_duration_s:.2f} s >= {cfg.min_usable_duration_s:.2f} s"
+                f"scrubbed fraction {scrubbed_fraction:.4%} <= {cfg.pass_scrub_fraction:.2%}"
             )
+            if short_duration_expected_synthetic:
+                reason += (
+                    f"; expected short synthetic duration {usable_duration_s:.2f} s < "
+                    f"{cfg.min_usable_duration_s:.2f} s (240 s rule enforced in real-data mode)"
+                )
+            else:
+                reason += (
+                    f", usable duration {usable_duration_s:.2f} s >= "
+                    f"{cfg.min_usable_duration_s:.2f} s"
+                )
 
     return {
         "verdict": verdict,
@@ -193,6 +226,9 @@ def evaluate_motion_qc(
         "reason": reason,
         "provisional_notice": PROVISIONAL_NOTICE,
         "step8_todo": STEP8_TODO_NOTE,
+        "is_synthetic_run": bool(is_synthetic),
+        "short_duration_expected_synthetic": short_duration_expected_synthetic,
+        "real_data_duration_rule_would_reject": real_data_duration_rule_would_reject,
         "tr_seconds": tr_out,
         "total_frames": total_frames,
         "scrubbed_frames": scrubbed_frames,
@@ -207,10 +243,11 @@ def evaluate_motion_qc(
         "noise_floor_limitation": {
             **noise_floor,
             "note": (
-                f"Motion estimator exhibits a ~{SPURIOUS_ROTATION_NOISE_FLOOR_DEG:.2f} deg "
-                f"spurious rotation noise floor on identical volumes (~{noise_floor['fd_per_axis_mm']:.4f} mm "
-                f"per axis at {cfg.head_radius_mm:.1f} mm radius, up to ~{noise_floor['fd_three_axes_mm']:.4f} mm "
-                "if all three axes are affected)."
+                f"Deterministic identical-copy synthetic phantom test measured per-volume "
+                f"offsets up to {MEASURED_IDENTICAL_VOLUME_ROT_DEG:.4f} deg and "
+                f"{MEASURED_IDENTICAL_VOLUME_TRANS_MM:.3f} mm (0.0454 mm), with identical-volume "
+                f"FD = {MEASURED_IDENTICAL_VOLUME_FD_MM:.1f} mm because frame-to-frame differences "
+                "cancel. The noise floor under real scanner noise is unknown."
             ),
         },
     }

@@ -1086,7 +1086,11 @@ def run_poc_v2_pipeline(
         t1w_input_sha256 = compute_sha256(t1w_path)
         bold_json_input_sha256 = compute_sha256(bold_json_path)
         rigid_motion_transforms, motion_params, fd_vector = estimate_motion_parameters(bold_img)
-        motion_qc_report = evaluate_motion_qc(motion_params, tr_seconds=tr)
+        motion_qc_report = evaluate_motion_qc(
+            motion_params,
+            tr_seconds=tr,
+            is_synthetic=bool(is_verified_synthetic),
+        )
         mean_fd = float(motion_qc_report["mean_fd_mm"])
         max_fd = float(motion_qc_report["max_fd_mm"])
         scrubbed = int(motion_qc_report["scrubbed_frames"])
@@ -1865,6 +1869,9 @@ def run_poc_v2_pipeline(
                 "pipeline_status": motion_qc_report["pipeline_status"],
                 "reason": motion_qc_report["reason"],
                 "provisional_notice": motion_qc_report["provisional_notice"],
+                "is_synthetic_run": motion_qc_report["is_synthetic_run"],
+                "short_duration_expected_synthetic": motion_qc_report["short_duration_expected_synthetic"],
+                "real_data_duration_rule_would_reject": motion_qc_report["real_data_duration_rule_would_reject"],
                 "tr_seconds": motion_qc_report["tr_seconds"],
                 "total_frames": motion_qc_report["total_frames"],
                 "scrubbed_frames": motion_qc_report["scrubbed_frames"],

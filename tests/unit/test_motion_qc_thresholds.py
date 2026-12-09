@@ -211,7 +211,7 @@ def test_invalid_motion_qc_config_raises(kwargs: dict) -> None:
 
 
 @pytest.mark.parametrize("bad_tr", [None, 0.0, -2.0, float("nan"), float("inf")])
-def test_missing_or_invalid_tr_returns_incomplete(bad_tr: object) -> None:
+def test_missing_or_invalid_tr_returns_incomplete_when_no_motion_reject(bad_tr: object) -> None:
     params = _params_for_constant_step_fd(150, 0.05)
     res = evaluate_motion_qc(params, tr_seconds=bad_tr)  # type: ignore[arg-type]
     assert res["verdict"] == "INCOMPLETE"
@@ -220,11 +220,54 @@ def test_missing_or_invalid_tr_returns_incomplete(bad_tr: object) -> None:
     assert "TR" in res["reason"]
 
 
-def test_identical_volumes_noise_floor_and_arithmetic() -> None:
+@pytest.mark.parametrize("bad_tr", [None, 0.0, -2.0, float("nan"), float("inf")])
+def test_missing_or_invalid_tr_still_rejects_on_fd_or_scrub_failure(bad_tr: object) -> None:
+    high_fd_params = _params_for_constant_step_fd(150, 0.6)
+    res_fd = evaluate_motion_qc(high_fd_params, tr_seconds=bad_tr)  # type: ignore[arg-type]
+    assert res_fd["verdict"] == "REJECT"
+    assert res_fd["pipeline_status"] == "REJECTED_MOTION"
+    assert res_fd["usable_duration_s"] is None
+    assert "TR" in res_fd["reason"]
+
+    high_scrub_params = _params_with_target_mean_and_scrub(
+        120, scrub_frames=35, scrub_fd=0.6, target_mean_fd=0.3
+    )
+    res_scrub = evaluate_motion_qc(high_scrub_params, tr_seconds=bad_tr)  # type: ignore[arg-type]
+    assert res_scrub["verdict"] == "REJECT"
+    assert res_scrub["pipeline_status"] == "REJECTED_MOTION"
+    assert "TR" in res_scrub["reason"]
+
+
+def test_synthetic_short_duration_flag_vs_real_data_240s_rule() -> None:
+    short_clean_params = _params_for_constant_step_fd(60, 0.05)
+    # Real-data mode (default): 120 s < 240 s -> REJECTED_MOTION
+    res_real = evaluate_motion_qc(short_clean_params, tr_seconds=2.0, is_synthetic=False)
+    assert res_real["verdict"] == "REJECT"
+    assert res_real["pipeline_status"] == "REJECTED_MOTION"
+    assert res_real["short_duration_expected_synthetic"] is False
+    assert res_real["real_data_duration_rule_would_reject"] is True
+
+    # Synthetic mode with clean motion: expected short duration is flagged, not a real motion failure
+    res_syn = evaluate_motion_qc(short_clean_params, tr_seconds=2.0, is_synthetic=True)
+    assert res_syn["verdict"] == "PASS"
+    assert res_syn["pipeline_status"] == "PASSED"
+    assert res_syn["is_synthetic_run"] is True
+    assert res_syn["short_duration_expected_synthetic"] is True
+    assert res_syn["real_data_duration_rule_would_reject"] is True
+
+    # Synthetic mode with excessive motion still rejects
+    short_high_fd = _params_for_constant_step_fd(60, 0.6)
+    res_syn_bad = evaluate_motion_qc(short_high_fd, tr_seconds=2.0, is_synthetic=True)
+    assert res_syn_bad["verdict"] == "REJECT"
+    assert res_syn_bad["pipeline_status"] == "REJECTED_MOTION"
+
+
+def test_identical_volumes_noise_floor_and_measured_report() -> None:
     nf = compute_noise_floor_fd_contribution(50.0)
-    assert nf["spurious_rotation_rad"] == pytest.approx(math.radians(0.08), rel=0, abs=1e-9)
-    assert nf["fd_per_axis_mm"] == pytest.approx(50.0 * math.radians(0.08), rel=0, abs=1e-9)
-    assert nf["fd_three_axes_mm"] == pytest.approx(3.0 * 50.0 * math.radians(0.08), rel=0, abs=1e-9)
+    assert nf["measured_identical_volume_max_rot_deg"] == pytest.approx(0.2896, abs=1e-6)
+    assert nf["measured_identical_volume_max_trans_mm"] == pytest.approx(0.0454, abs=1e-6)
+    assert nf["measured_identical_volume_fd_mm"] == pytest.approx(0.0, abs=1e-12)
+    assert nf["real_scanner_noise_floor_known"] is False
 
     shape = (32, 36, 28)
     zz, yy, xx = np.ogrid[: shape[0], : shape[1], : shape[2]]
@@ -238,8 +281,8 @@ def test_identical_volumes_noise_floor_and_arithmetic() -> None:
     _, params, fd = estimate_motion_parameters(img)
     qc = evaluate_motion_qc(params, tr_seconds=2.0)
     # Measured FD on identical volumes is 0.0 mm (deterministic optimizer across identical frames)
-    assert float(np.max(fd)) <= 0.01
-    assert qc["max_fd_mm"] == pytest.approx(float(np.max(fd)), abs=1e-12)
+    assert float(np.max(fd)) == pytest.approx(0.0, abs=1e-12)
+    assert qc["max_fd_mm"] == pytest.approx(0.0, abs=1e-12)
 
 
 def test_motion_qc_report_files_and_required_fields(tmp_path: Path) -> None:
@@ -260,13 +303,18 @@ def test_motion_qc_report_files_and_required_fields(tmp_path: Path) -> None:
         "reason",
         "provisional_notice",
         "noise_floor_limitation",
+        "is_synthetic_run",
+        "short_duration_expected_synthetic",
     ):
         assert key in json_payload
     assert json_payload["provisional_notice"] == PROVISIONAL_NOTICE
 
     txt = paths["motion_qc_summary_txt"].read_text(encoding="utf-8")
     assert PROVISIONAL_NOTICE in txt
-    assert "0.08 deg" in txt
+    assert "0.2896 deg" in txt
+    assert "0.045 mm" in txt
+    assert "0.0 mm" in txt
+    assert "real scanner noise is unknown" in txt
     assert "TODO(Step 8)" in txt
     assert format_motion_qc_summary_text(report) == txt
     html_out = format_motion_qc_summary_html(report)
