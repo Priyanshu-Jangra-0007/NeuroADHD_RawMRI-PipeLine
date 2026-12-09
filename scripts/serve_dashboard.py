@@ -1256,7 +1256,7 @@ class DashboardApplication:
         atlas_mode = payload.get("atlas_mode", "synthetic_phantom")
         if atlas_mode not in ("synthetic_phantom", "canonical"):
             raise ValueError("Unsupported atlas mode.")
-        registration_profile = payload.get("registration_profile", "fast")
+        registration_profile = payload.get("registration_profile", DEFAULT_REGISTRATION_PROFILE)
         if not isinstance(registration_profile, str) or registration_profile not in REGISTRATION_PROFILES:
             raise ValueError("Unsupported registration profile.")
         model_inference = payload.get("model_inference", False)
@@ -1325,7 +1325,7 @@ class DashboardApplication:
         child_env["PYTHONUNBUFFERED"] = "1"
         try:
             with log_path.open("w", encoding="utf-8") as log_stream:
-                reg_prof = state.get("registration_profile", "fast")
+                reg_prof = state.get("registration_profile", DEFAULT_REGISTRATION_PROFILE)
                 log_stream.write(
                     f"[Dashboard Launcher] cohort={cohort_id} registration_profile={reg_prof}\n"
                 )

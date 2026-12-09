@@ -831,7 +831,7 @@ async function startRun(event) {
     t_vol: Number($("ctrlVolumes")?.value || 60),
     seed: Number($("ctrlSeed")?.value || 42),
     atlas_mode: $("ctrlAtlas")?.value || "canonical",
-    registration_profile: $("ctrlRegistrationProfile")?.value || "fast",
+    registration_profile: $("ctrlRegistrationProfile")?.value || "full",
     model_inference: Boolean($("modelInference")?.checked),
   };
   try {

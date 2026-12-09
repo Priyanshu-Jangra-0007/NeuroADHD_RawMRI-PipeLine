@@ -219,9 +219,14 @@ def test_cohort_runner_passes_registration_profile(tmp_path: Path, monkeypatch: 
 
     with mock.patch("scripts.run_synthetic_cohort.run_poc_v2_pipeline", side_effect=_fake_pipe):
         run_synthetic_cohort(tmp_path / "cohort_default", n_subjects=1)
-        run_synthetic_cohort(tmp_path / "cohort_full", n_subjects=1, registration_profile="full")
+        run_synthetic_cohort(tmp_path / "cohort_fast", n_subjects=1, registration_profile="fast")
 
-    assert seen_profiles == ["fast", "full"]
+    assert seen_profiles == ["full", "fast"]
+
+    from scripts.run_synthetic_cohort import build_parser
+
+    assert build_parser().parse_args([]).registration_profile == "full"
+    assert build_parser().parse_args(["--registration-profile", "fast"]).registration_profile == "fast"
 
 
 def test_fast_profile_refused_on_non_synthetic_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -350,16 +355,23 @@ def test_dashboard_surfaces_registration_profile_in_launch_log_and_qc_facts(
         return mock_proc
 
     with mock.patch("scripts.serve_dashboard.subprocess.Popen", side_effect=_fake_popen):
-        started = app.start_run({"n_subjects": 1, "atlas_mode": "canonical", "registration_profile": "full"})
+        started_default = app.start_run({"n_subjects": 1, "atlas_mode": "canonical"})
         for t in list(serve_dashboard.threading.enumerate()):
-            if t.name == f"neuroadhd-{started['cohort_id']}":
+            if t.name == f"neuroadhd-{started_default['cohort_id']}":
+                t.join(timeout=5.0)
+        started_fast = app.start_run({"n_subjects": 1, "atlas_mode": "canonical", "registration_profile": "fast"})
+        for t in list(serve_dashboard.threading.enumerate()):
+            if t.name == f"neuroadhd-{started_fast['cohort_id']}":
                 t.join(timeout=5.0)
 
-    assert started["registration_profile"] == "full"
+    assert started_default["registration_profile"] == "full"
     assert "--registration-profile" in captured_cmds[0]
     idx = captured_cmds[0].index("--registration-profile")
     assert captured_cmds[0][idx + 1] == "full"
-    log_text = app.process_log(started["cohort_id"])["text"]
+    assert started_fast["registration_profile"] == "fast"
+    idx_fast = captured_cmds[1].index("--registration-profile")
+    assert captured_cmds[1][idx_fast + 1] == "fast"
+    log_text = app.process_log(started_default["cohort_id"])["text"]
     assert "registration_profile=full" in log_text
 
     # Subject QC detail surfaces provenance["registration"] cleanly
@@ -422,6 +434,42 @@ def test_dashboard_surfaces_registration_profile_in_launch_log_and_qc_facts(
     index_html = (REPO_ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
     app_js = (REPO_ROOT / "frontend" / "app.js").read_text(encoding="utf-8")
     assert 'id="ctrlRegistrationProfile"' in index_html
+    assert '<option value="full" selected>' in index_html
+    assert '<option value="fast">' in index_html
     assert "Registration profile" in app_js
     assert "Registration iters" in app_js
-    assert "registration_profile:" in app_js
+    assert 'registration_profile: $("ctrlRegistrationProfile")?.value || "full"' in app_js
+
+
+def test_real_dipy_diagnostics_recorded_in_provenance_schema(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Real registration records executed_iterations and stop_reason per level in provenance.json."""
+    monkeypatch.setenv("NEUROADHD_HMAC_KEY", "test_hmac_key")
+    synth = generate_synthetic_phantom_session(tmp_path / "inputs", t_vol=50, seed=11)
+
+    res = run_poc_v2_pipeline(
+        bold_path=synth["bold_nii"],
+        bold_json_path=synth["bold_json"],
+        t1w_path=synth["t1w_nii"],
+        atlas_path=synth["cc200_atlas"],
+        template_path=synth["mni_template"],
+        output_dir=tmp_path / "out_diag",
+        manifest_path=synth["synthetic_manifest"],
+        registration_profile="full",
+    )
+    assert res["status"] == "SUCCESS"
+    prov = json.loads((Path(res["output_dir"]) / "provenance.json").read_text(encoding="utf-8"))
+    reg = prov["registration"]
+    assert reg["profile"] == "full"
+    assert [lv["requested_iterations"] for lv in reg["epi_to_t1w_levels"]] == [40, 20, 10]
+    assert [lv["requested_iterations"] for lv in reg["t1w_to_mni_affine_levels"]] == [40, 20, 10]
+    assert [lv["requested_iterations"] for lv in reg["t1w_to_mni_syn_levels"]] == [10, 5]
+
+    for stage_key in ("epi_to_t1w_levels", "t1w_to_mni_affine_levels", "t1w_to_mni_syn_levels"):
+        for lv in reg[stage_key]:
+            assert isinstance(lv["executed_iterations"], int)
+            assert lv["executed_iterations"] >= 0
+            assert isinstance(lv["stop_reason"], str) and len(lv["stop_reason"]) > 0
+            assert lv["metric_start"] is not None
+            assert lv["metric_end"] is not None

@@ -436,8 +436,8 @@
               <div class="field-group">
                 <label for="ctrlRegistrationProfile">Registration Profile (Synthetic Runs)</label>
                 <select id="ctrlRegistrationProfile">
-                  <option value="fast" selected>Fast (Synthetic Preview — reduced pyramid iters)</option>
-                  <option value="full">Full (Scientific Spec — 40/20/10 + SyN 10/5)</option>
+                  <option value="full" selected>Full (Scientific Spec — 40/20/10 + SyN 10/5)</option>
+                  <option value="fast">Fast (Synthetic Preview — reduced pyramid iters)</option>
                 </select>
               </div>
               <div class="checkbox-toggle-row">
@@ -1063,7 +1063,7 @@
             <tr>
               <td><code>POST</code></td>
               <td><code>/api/runs</code></td>
-              <td><code>{"n_subjects": 1..4, "t_vol": 50..120, "seed": int, "atlas_mode": "synthetic_phantom"|"canonical", "registration_profile": "fast"|"full", "model_inference": bool}</code></td>
+              <td><code>{"n_subjects": 1..4, "t_vol": 50..120, "seed": int, "atlas_mode": "synthetic_phantom"|"canonical", "registration_profile": "full"|"fast", "model_inference": bool}</code></td>
               <td><code>202 {"cohort_id", "status": "STARTING", "execution_policy": "STRICTLY_SYNTHETIC_ONLY"}</code></td>
               <td>Spawns synthetic cohort runner subprocess only</td>
             </tr>

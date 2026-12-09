@@ -7,17 +7,24 @@ from __future__ import annotations
 
 import gc
 import resource
+import threading
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import nibabel as nib
 import numpy as np
+from dipy.align import imaffine as _dipy_imaffine
+from dipy.align import imwarp as _dipy_imwarp
 from dipy.align.imaffine import (
     AffineMap,
     AffineRegistration,
     MutualInformationMetric,
     transform_centers_of_mass,
 )
-from dipy.align.imwarp import DiffeomorphicMap, SymmetricDiffeomorphicRegistration
+from dipy.align.imwarp import (
+    DiffeomorphicMap,
+    RegistrationStages,
+    SymmetricDiffeomorphicRegistration,
+)
 from dipy.align.metrics import CCMetric
 from dipy.align.transforms import AffineTransform3D, RigidTransform3D
 from nilearn.masking import compute_brain_mask
@@ -118,6 +125,193 @@ def generate_functional_reference(
     return mean_img, brain_mask_img
 
 
+_AFFINE_OPTIMIZER_LOCK = threading.RLock()
+
+
+def _optimize_affine_with_diagnostics(
+    affreg: Any,
+    static_data: np.ndarray,
+    moving_data: np.ndarray,
+    transform: Any,
+    params0: Any,
+    *,
+    static_grid2world: np.ndarray,
+    moving_grid2world: np.ndarray,
+    starting_affine: np.ndarray,
+    level_iters: Sequence[int],
+) -> Tuple[AffineMap, List[Dict[str, Any]]]:
+    """Run ``affreg.optimize(...)`` while recording per-level DIPY optimizer diagnostics."""
+    if not isinstance(affreg, _dipy_imaffine.AffineRegistration):
+        affine_map = affreg.optimize(
+            static_data,
+            moving_data,
+            transform,
+            params0,
+            static_grid2world=static_grid2world,
+            moving_grid2world=moving_grid2world,
+            starting_affine=starting_affine,
+        )
+        return affine_map, []
+
+    level_records: List[Dict[str, Any]] = []
+    iters_list = [int(v) for v in level_iters]
+
+    with _AFFINE_OPTIMIZER_LOCK:
+        orig_optimizer = _dipy_imaffine.Optimizer
+
+        class _TrackedOptimizer(orig_optimizer):
+            def __init__(
+                self,
+                fun,
+                x0,
+                args=(),
+                *,
+                method="L-BFGS-B",
+                jac=None,
+                hess=None,
+                hessp=None,
+                bounds=None,
+                constraints=(),
+                tol=None,
+                callback=None,
+                options=None,
+                evolution=False,
+            ):
+                eval_values: List[float] = []
+
+                def _tracked_fun(x, *fargs):
+                    res_fg = fun(x, *fargs)
+                    val = float(res_fg[0]) if jac else float(res_fg)
+                    eval_values.append(val)
+                    return res_fg
+
+                super().__init__(
+                    _tracked_fun,
+                    x0,
+                    args=args,
+                    method=method,
+                    jac=jac,
+                    hess=hess,
+                    hessp=hessp,
+                    bounds=bounds,
+                    constraints=constraints,
+                    tol=tol,
+                    callback=callback,
+                    options=options,
+                    evolution=evolution,
+                )
+
+                dipy_level = int(getattr(affreg, "current_level", max(len(iters_list) - 1 - len(level_records), 0)))
+                pyramid_index = int(len(iters_list) - 1 - dipy_level)
+                req_iters = (
+                    int(iters_list[pyramid_index])
+                    if 0 <= pyramid_index < len(iters_list)
+                    else int((options or {}).get("maxfun" if method == "L-BFGS-B" else "maxiter", 0))
+                )
+                stop_msg = str(self.res.get("message", "")).strip()
+                status_code = int(self.res.get("status", -1))
+                level_records.append(
+                    {
+                        "pyramid_index": pyramid_index,
+                        "dipy_level": dipy_level,
+                        "requested_iterations": req_iters,
+                        "executed_iterations": int(self.res.get("nit", 0)),
+                        "function_evaluations": int(self.res.get("nfev", len(eval_values))),
+                        "optimizer_method": str(method),
+                        "optimizer_limit_param": "maxfun" if method == "L-BFGS-B" else "maxiter",
+                        "optimizer_status": status_code,
+                        "stop_reason": stop_msg or f"status={status_code}",
+                        "metric_name": "MutualInformationMetric_distance",
+                        "metric_start": round(float(eval_values[0]), 8) if eval_values else None,
+                        "metric_end": round(float(self.fopt), 8),
+                    }
+                )
+
+        _dipy_imaffine.Optimizer = _TrackedOptimizer
+        try:
+            affine_map = affreg.optimize(
+                static_data,
+                moving_data,
+                transform,
+                params0,
+                static_grid2world=static_grid2world,
+                moving_grid2world=moving_grid2world,
+                starting_affine=starting_affine,
+            )
+        finally:
+            _dipy_imaffine.Optimizer = orig_optimizer
+
+    return affine_map, level_records
+
+
+def _build_syn_diagnostics_callback(syn_levels: List[Dict[str, Any]]):
+    """Build a DIPY SyN callback recording per-level iteration counts, stop reason, and energy endpoints."""
+
+    def _callback(sdr_obj: Any, stage: Any) -> None:
+        if stage != RegistrationStages.SCALE_END:
+            return
+        dipy_level = int(sdr_obj.current_level)
+        levels_total = int(sdr_obj.levels)
+        pyramid_index = levels_total - 1 - dipy_level
+        requested_iterations = int(sdr_obj.level_iters[pyramid_index])
+        executed_iterations = int(sdr_obj.niter)
+        energy_window = int(getattr(sdr_obj, "energy_window", 12))
+        opt_tol = float(getattr(sdr_obj, "opt_tol", 1e-5))
+        energies = [float(val) for val in getattr(sdr_obj, "energy_list", [])]
+
+        if len(energies) >= energy_window:
+            raw_der = float(sdr_obj._get_energy_derivative())
+            if np.isnan(raw_der):
+                last_der = None
+                stop_reason = f"STOP_NAN_ENERGY_DERIVATIVE (opt_tol={opt_tol:.1e} < nan is False)"
+            elif not np.isfinite(raw_der):
+                last_der = None
+                stop_reason = (
+                    f"MAX_ITERATIONS_REACHED (niter={executed_iterations} == max_iter={requested_iterations}; "
+                    f"derivative={raw_der})"
+                )
+            else:
+                last_der = round(raw_der, 10)
+                if executed_iterations < requested_iterations and raw_der <= opt_tol:
+                    stop_reason = f"CONVERGED_OPT_TOL (derivative={raw_der:.6e} <= opt_tol={opt_tol:.1e})"
+                elif executed_iterations >= requested_iterations and raw_der <= opt_tol:
+                    stop_reason = (
+                        f"MAX_ITERATIONS_REACHED_AND_OPT_TOL_MET "
+                        f"(niter={executed_iterations} == max_iter={requested_iterations}, "
+                        f"derivative={raw_der:.6e} <= opt_tol={opt_tol:.1e})"
+                    )
+                else:
+                    stop_reason = (
+                        f"MAX_ITERATIONS_REACHED (niter={executed_iterations} == max_iter={requested_iterations}; "
+                        f"derivative={raw_der:.6e} > opt_tol={opt_tol:.1e})"
+                    )
+        else:
+            last_der = None
+            stop_reason = (
+                f"MAX_ITERATIONS_REACHED (niter={executed_iterations} == max_iter={requested_iterations}; "
+                f"iterations < energy_window={energy_window})"
+            )
+
+        syn_levels.append(
+            {
+                "pyramid_index": pyramid_index,
+                "dipy_level": dipy_level,
+                "requested_iterations": requested_iterations,
+                "executed_iterations": executed_iterations,
+                "optimizer_method": "SyN_gradient_descent",
+                "opt_tol": opt_tol,
+                "energy_window": energy_window,
+                "last_energy_derivative": last_der,
+                "stop_reason": stop_reason,
+                "metric_name": "CCMetric_total_energy",
+                "metric_start": round(energies[0], 6) if energies else None,
+                "metric_end": round(energies[-1], 6) if energies else None,
+            }
+        )
+
+    return _callback
+
+
 def register_epi_to_t1w(
     mean_epi: nib.Nifti1Image,
     t1w_brain: nib.Nifti1Image,
@@ -179,7 +373,8 @@ def register_epi_to_t1w(
     com = transform_centers_of_mass(
         static_data, static_affine, moving_data, moving_affine
     )
-    rigid = affreg.optimize(
+    rigid, epi_levels = _optimize_affine_with_diagnostics(
+        affreg,
         static_data,
         moving_data,
         RigidTransform3D(),
@@ -187,7 +382,10 @@ def register_epi_to_t1w(
         static_grid2world=static_affine,
         moving_grid2world=moving_affine,
         starting_affine=com.affine,
+        level_iters=level_iters,
     )
+    if epi_levels:
+        rigid.registration_diagnostics = {"epi_to_t1w_levels": epi_levels}
 
     return rigid.affine, rigid
 
@@ -260,7 +458,8 @@ def register_t1w_to_mni(
     com = transform_centers_of_mass(
         static_data, static_affine, moving_data, moving_affine
     )
-    affine_result = affreg.optimize(
+    affine_result, affine_levels = _optimize_affine_with_diagnostics(
+        affreg,
         static_data,
         moving_data,
         AffineTransform3D(),
@@ -268,15 +467,18 @@ def register_t1w_to_mni(
         static_grid2world=static_affine,
         moving_grid2world=moving_affine,
         starting_affine=com.affine,
+        level_iters=affine_level_iters,
     )
     m_t1w_to_mni = affine_result.affine
 
     # Stage 2: Symmetric Diffeomorphic (SyN)
+    syn_levels: List[Dict[str, Any]] = []
     sdr_metric = CCMetric(3)
     sdr = SymmetricDiffeomorphicRegistration(
         metric=sdr_metric,
         level_iters=syn_level_iters,
         step_length=step_length,
+        callback=_build_syn_diagnostics_callback(syn_levels),
     )
     syn_mapping = sdr.optimize(
         static_data,
@@ -285,6 +487,11 @@ def register_t1w_to_mni(
         moving_grid2world=moving_affine,
         prealign=m_t1w_to_mni,
     )
+    if isinstance(sdr, _dipy_imwarp.SymmetricDiffeomorphicRegistration) and (affine_levels or syn_levels):
+        syn_mapping.registration_diagnostics = {
+            "t1w_to_mni_affine_levels": affine_levels,
+            "t1w_to_mni_syn_levels": syn_levels,
+        }
 
     return m_t1w_to_mni, syn_mapping
 

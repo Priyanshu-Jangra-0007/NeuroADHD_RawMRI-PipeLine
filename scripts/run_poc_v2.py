@@ -131,6 +131,25 @@ from src.validation.memory_guard import (
 )
 
 
+def _build_registration_provenance(
+    reg_profile_cfg: Dict[str, Any],
+    epi_to_t1w_map: Any,
+    syn_map: Any,
+) -> Dict[str, Any]:
+    """Assemble provenance['registration'] preserving backward compatibility for mocked runs."""
+    reg_payload: Dict[str, Any] = dict(reg_profile_cfg)
+    epi_diag = getattr(epi_to_t1w_map, "registration_diagnostics", None)
+    if isinstance(epi_diag, dict) and isinstance(epi_diag.get("epi_to_t1w_levels"), list):
+        reg_payload["epi_to_t1w_levels"] = epi_diag["epi_to_t1w_levels"]
+    mni_diag = getattr(syn_map, "registration_diagnostics", None)
+    if isinstance(mni_diag, dict):
+        if isinstance(mni_diag.get("t1w_to_mni_affine_levels"), list):
+            reg_payload["t1w_to_mni_affine_levels"] = mni_diag["t1w_to_mni_affine_levels"]
+        if isinstance(mni_diag.get("t1w_to_mni_syn_levels"), list):
+            reg_payload["t1w_to_mni_syn_levels"] = mni_diag["t1w_to_mni_syn_levels"]
+    return reg_payload
+
+
 def compute_sha256(file_path: Union[str, Path]) -> str:
     """Compute hex SHA-256 digest of a file on disk."""
     path = Path(file_path)
@@ -1353,7 +1372,7 @@ def run_poc_v2_pipeline(
             f"  -> Registration profile '{reg_profile_cfg['profile']}': "
             f"level_iters={reg_profile_cfg['epi_to_t1w_level_iters']}"
         )
-        m_epi_to_t1w, _ = register_epi_to_t1w(
+        m_epi_to_t1w, epi_to_t1w_map = register_epi_to_t1w(
             mean_epi,
             t1_brain,
             level_iters=list(reg_profile_cfg["epi_to_t1w_level_iters"]),
@@ -1825,7 +1844,7 @@ def run_poc_v2_pipeline(
             "slice_timing_correction": stc_provenance_summary,
             "susceptibility_distortion_correction": sdc_provenance_summary,
             "defacing": defacing_provenance_summary,
-            "registration": dict(reg_profile_cfg),
+            "registration": _build_registration_provenance(reg_profile_cfg, epi_to_t1w_map, syn_map),
             "validation_gates": validation_gates,
             "output_artifacts": output_artifacts_dict,
             "output_checksums": output_checksums,
