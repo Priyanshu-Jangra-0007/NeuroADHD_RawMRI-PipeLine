@@ -61,6 +61,21 @@
           "type": "array",
           "items": { "type": "integer", "minimum": 1 },
           "minItems": 1
+        },
+        "epi_to_t1w_levels": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/affine_level_diagnostic" }
+        },
+        "t1w_to_mni_affine_levels": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/affine_level_diagnostic" }
+        },
+        "t1w_to_mni_syn_levels": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/syn_level_diagnostic" }
         }
       }
     },
@@ -266,6 +281,58 @@
         "qc_tissue_png": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
         "qc_parcellation_png": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
         "provenance_json": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      }
+    }
+  },
+  "definitions": {
+    "affine_level_diagnostic": {
+      "type": "object",
+      "required": [
+        "pyramid_index",
+        "dipy_level",
+        "requested_iterations",
+        "executed_iterations",
+        "stop_reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "pyramid_index": { "type": "integer", "minimum": 0 },
+        "dipy_level": { "type": "integer", "minimum": 0 },
+        "requested_iterations": { "type": "integer", "minimum": 1 },
+        "executed_iterations": { "type": "integer", "minimum": 0 },
+        "function_evaluations": { "type": "integer", "minimum": 0 },
+        "optimizer_method": { "type": "string" },
+        "optimizer_limit_param": { "type": "string", "enum": ["maxfun", "maxiter"] },
+        "optimizer_status": { "type": "integer" },
+        "stop_reason": { "type": "string", "minLength": 1 },
+        "metric_name": { "type": "string" },
+        "metric_start": { "type": ["number", "null"] },
+        "metric_end": { "type": ["number", "null"] }
+      }
+    },
+    "syn_level_diagnostic": {
+      "type": "object",
+      "required": [
+        "pyramid_index",
+        "dipy_level",
+        "requested_iterations",
+        "executed_iterations",
+        "stop_reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "pyramid_index": { "type": "integer", "minimum": 0 },
+        "dipy_level": { "type": "integer", "minimum": 0 },
+        "requested_iterations": { "type": "integer", "minimum": 1 },
+        "executed_iterations": { "type": "integer", "minimum": 0 },
+        "optimizer_method": { "type": "string" },
+        "opt_tol": { "type": "number" },
+        "energy_window": { "type": "integer", "minimum": 1 },
+        "last_energy_derivative": { "type": ["number", "null"] },
+        "stop_reason": { "type": "string", "minLength": 1 },
+        "metric_name": { "type": "string" },
+        "metric_start": { "type": ["number", "null"] },
+        "metric_end": { "type": ["number", "null"] }
       }
     }
   }

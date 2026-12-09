@@ -30,6 +30,7 @@ from scripts.run_poc_v2 import (  # noqa: E402
     run_poc_v2_pipeline,
 )
 from src.preprocessing.registration import (  # noqa: E402
+    DEFAULT_REGISTRATION_PROFILE,
     REGISTRATION_PROFILES,
     resolve_registration_profile,
 )
@@ -165,7 +166,7 @@ def _validate_config(config: Dict[str, Any]) -> None:
         raise ValueError(f"Unsupported cohort_profile '{profile}'.")
     if profile == "pilot_n6" and n_subjects != len(PILOT_N6_PROFILES):
         raise ValueError(f"pilot_n6 profile requires n_subjects={len(PILOT_N6_PROFILES)}.")
-    reg_profile = config.get("registration_profile", "fast")
+    reg_profile = config.get("registration_profile", DEFAULT_REGISTRATION_PROFILE)
     if reg_profile not in REGISTRATION_PROFILES:
         raise ValueError(f"Unsupported registration_profile '{reg_profile}'.")
 
@@ -365,7 +366,7 @@ def run_synthetic_cohort(
     resume: bool = False,
     continue_on_error: bool = False,
     cohort_profile: str = "standard",
-    registration_profile: str = "fast",
+    registration_profile: str = DEFAULT_REGISTRATION_PROFILE,
     mode: str = "synthetic",
     allow_real_scans: bool = False,
 ) -> Dict[str, Any]:
@@ -603,8 +604,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--registration-profile",
         choices=tuple(REGISTRATION_PROFILES.keys()),
-        default="fast",
-        help="Registration iteration profile for synthetic cohorts ('fast' default for synthetic speed, or 'full').",
+        default=DEFAULT_REGISTRATION_PROFILE,
+        help="Registration iteration profile for synthetic cohorts ('full' default matching the scientific specification, or 'fast' for reduced synthetic preview iterations).",
     )
     return parser
 
