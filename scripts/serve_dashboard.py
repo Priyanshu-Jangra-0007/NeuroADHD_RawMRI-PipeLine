@@ -67,7 +67,61 @@ PIPELINE_STAGE_CATALOG: Tuple[Tuple[int, str, Tuple[str, ...]], ...] = (
     (23, "Schema-Compliant Provenance JSON & Privacy Audit", ("provenance",)),
 )
 
-_PASS_STATUSES = frozenset({"PASSED", "APPLIED", "VERIFIED", "COMPLETE"})
+PASS_STATUSES = frozenset({"PASSED", "APPLIED", "VERIFIED", "COMPLETE"})
+_PASS_STATUSES = PASS_STATUSES
+
+
+def is_stage_pass_status(status: Any) -> bool:
+    """Return True only for explicit pass statuses (never SKIPPED_* or COMPLETED_BEFORE_FAILURE)."""
+    return str(status or "") in PASS_STATUSES
+
+
+def is_stage_skipped_status(status: Any) -> bool:
+    """Return True when a stage recorded an honest SKIPPED_* status."""
+    return str(status or "").startswith("SKIPPED_")
+
+
+def is_stage_failed_status(status: Any) -> bool:
+    """Return True when a stage status indicates failure or rejection."""
+    st = str(status or "")
+    return st == "FAILED" or st.startswith(("FAILED_", "REJECTED_"))
+
+
+def summarize_verification_stages(
+    stages: List[Dict[str, Any]],
+    *,
+    run_failed: bool = False,
+) -> Dict[str, Any]:
+    """Derive verification counts, overall status, and count-bearing badge from stage entries."""
+    stages_total = len(stages)
+    statuses = [str(item.get("status") or "NOT_RUN") for item in stages]
+    stages_verified = sum(1 for st in statuses if is_stage_pass_status(st))
+    stages_skipped = sum(1 for st in statuses if is_stage_skipped_status(st))
+    stages_executed = sum(1 for st in statuses if st != "NOT_RUN")
+    has_stage_failure = any(is_stage_failed_status(st) for st in statuses)
+
+    if run_failed or has_stage_failure:
+        overall_status = "FAILED"
+    elif stages_executed == 0:
+        overall_status = "NOT_RUN"
+    elif stages_total > 0 and (stages_verified + stages_skipped) == stages_total:
+        overall_status = "VERIFIED"
+    else:
+        overall_status = "PARTIAL"
+
+    overall_badge = (
+        f"SYNTHETIC PIPELINE {overall_status} "
+        f"({stages_verified}/{stages_total} passed, {stages_skipped} skipped)"
+    )
+    return {
+        "overall_status": overall_status,
+        "overall_badge": overall_badge,
+        "stages_total": stages_total,
+        "stages_verified": stages_verified,
+        "stages_skipped": stages_skipped,
+        "stages_executed": stages_executed,
+        "stages_passed": stages_verified,
+    }
 
 
 class DashboardApplication:
@@ -640,8 +694,9 @@ class DashboardApplication:
             },
             "stages_total": 23,
             "stages_verified": resolved["stages_verified"],
-            "stages_executed": sum(1 for item in stages_list if item["status"] != "NOT_RUN"),
-            "stages_passed": sum(1 for item in stages_list if item["status"] in _PASS_STATUSES),
+            "stages_skipped": resolved["stages_skipped"],
+            "stages_executed": resolved["stages_executed"],
+            "stages_passed": resolved["stages_passed"],
             "stage_status_source": resolved["source"],
             "stages": stages_list,
             "slice_timing": slice_timing_summary,
@@ -772,6 +827,64 @@ class DashboardApplication:
                 return data
         return None
 
+    @staticmethod
+    def _read_subject_prefailure_stage_reports(cohort_dir: Path, subject: Dict[str, Any]) -> Dict[int, str]:
+        """Read Stage 3 (STC), Stage 4 (SDC), and Stage 7 (Defacing) reports inside a failed subject run."""
+        from src.dashboard.service import SUBJECT_ID_RE
+
+        subject_id = str(subject.get("subject_id") or "")
+        if not SUBJECT_ID_RE.fullmatch(subject_id):
+            return {}
+        runs_dir = cohort_dir / "runs"
+        subject_dir = runs_dir / subject_id
+        if runs_dir.is_symlink() or not runs_dir.is_dir() or subject_dir.is_symlink() or not subject_dir.is_dir():
+            return {}
+        resolved_runs = runs_dir.resolve(strict=True)
+        resolved_subject = subject_dir.resolve(strict=True)
+        try:
+            resolved_subject.relative_to(resolved_runs)
+        except ValueError:
+            return {}
+
+        failed_dirs = sorted(
+            (p for p in resolved_subject.iterdir() if p.is_dir() and not p.is_symlink() and p.name.startswith("failed_run_")),
+            key=lambda p: p.name,
+            reverse=True,
+        )
+        if not failed_dirs:
+            return {}
+        deriv_dir = failed_dirs[0] / "derivatives"
+        if deriv_dir.is_symlink() or not deriv_dir.is_dir():
+            return {}
+
+        def _read_status(pattern: str) -> Optional[str]:
+            matches = sorted(
+                (p for p in deriv_dir.rglob(pattern) if p.is_file() and not p.is_symlink()),
+                key=lambda p: str(p),
+            )
+            for match in matches:
+                try:
+                    resolved = match.resolve(strict=True)
+                    resolved.relative_to(resolved_subject)
+                    payload = json.loads(resolved.read_text(encoding="utf-8"))
+                except Exception:
+                    continue
+                if isinstance(payload, dict) and isinstance(payload.get("status"), str) and payload["status"].strip():
+                    return str(payload["status"]).strip()
+            return None
+
+        stage_reports: Dict[int, str] = {}
+        stc_status = _read_status("*_desc-stc_report.json") or _read_status("*_desc-stc_bold_provenance.json")
+        if stc_status:
+            stage_reports[3] = stc_status
+        sdc_status = _read_status("*_desc-sdc_report.json")
+        if sdc_status:
+            stage_reports[4] = sdc_status
+        defacing_status = _read_status("*_desc-defacing_report.json")
+        if defacing_status:
+            stage_reports[7] = defacing_status
+        return stage_reports
+
     def _latest_finished_run(self) -> Optional[Dict[str, Any]]:
         from src.dashboard.service import DashboardDataError, DashboardDataService
 
@@ -808,15 +921,20 @@ class DashboardApplication:
 
             if cohort_failed:
                 failing_stages: List[int] = []
+                prefailure_stage_reports: Dict[int, str] = {}
                 for fsubj in failed_subjects:
                     report = self._read_subject_failure_report(cohort_dir, fsubj)
                     f_stage = self._extract_failing_stage(report, fsubj.get("error"))
                     if f_stage is not None:
                         failing_stages.append(f_stage)
+                    subj_reports = self._read_subject_prefailure_stage_reports(cohort_dir, fsubj)
+                    for st_num, st_val in subj_reports.items():
+                        prefailure_stage_reports.setdefault(st_num, st_val)
                 return {
                     "ref": f"{cohort_id} ({detail.get('status')})",
                     "failed": True,
                     "failing_stages": failing_stages,
+                    "prefailure_stage_reports": prefailure_stage_reports,
                     "provenances": [],
                 }
 
@@ -961,10 +1079,11 @@ class DashboardApplication:
             if run_failed:
                 failing = sorted(set(latest_run["failing_stages"]))
                 positive_failing = [n for n in failing if n >= 1]
+                prefailure_reports = latest_run.get("prefailure_stage_reports") or {}
                 if positive_failing:
                     cutoff = positive_failing[0]
                     for n in range(1, cutoff):
-                        run_statuses[n] = "PASSED"
+                        run_statuses[n] = prefailure_reports.get(n, "COMPLETED_BEFORE_FAILURE")
                     for n in positive_failing:
                         run_statuses[n] = "FAILED"
                 # Stages after the earliest failure (or all stages if init/unknown) remain NOT_RUN.
@@ -1009,35 +1128,14 @@ class DashboardApplication:
         else:
             source_label = "NOT_RUN"
 
+        summary = summarize_verification_stages(stages, run_failed=run_failed)
         stage_map = {item["stage"]: item["status"] for item in stages}
-        has_stage_failure = any(
-            v == "FAILED" or str(v).startswith(("FAILED_", "REJECTED_"))
-            for v in stage_map.values()
-        )
-        stages_verified = sum(
-            1
-            for v in stage_map.values()
-            if v != "NOT_RUN" and v != "FAILED" and not str(v).startswith(("FAILED_", "REJECTED_"))
-        )
-
-        if run_failed or has_stage_failure:
-            overall_status = "FAILED"
-            overall_badge = "SYNTHETIC PIPELINE FAILED"
-        elif stages_verified == 0:
-            overall_status = "NOT_RUN"
-            overall_badge = "SYNTHETIC PIPELINE NOT_RUN"
-        elif stages_verified < len(PIPELINE_STAGE_CATALOG):
-            overall_status = "PARTIAL"
-            overall_badge = "SYNTHETIC PIPELINE PARTIAL"
-        else:
-            overall_status = "VERIFIED"
-            overall_badge = "SYNTHETIC PIPELINE VERIFIED"
 
         def _all_passed(stage_nums: Tuple[int, ...]) -> str:
             vals = [stage_map.get(n, "NOT_RUN") for n in stage_nums]
-            if any(v == "FAILED" or str(v).startswith(("FAILED_", "REJECTED_")) for v in vals):
+            if any(is_stage_failed_status(v) for v in vals):
                 return "FAILED"
-            if all(v in _PASS_STATUSES for v in vals):
+            if all(is_stage_pass_status(v) for v in vals):
                 return "PASSED"
             return "NOT_RUN"
 
@@ -1057,9 +1155,12 @@ class DashboardApplication:
         return {
             "stages": stages,
             "source": source_label,
-            "overall_status": overall_status,
-            "overall_badge": overall_badge,
-            "stages_verified": stages_verified,
+            "overall_status": summary["overall_status"],
+            "overall_badge": summary["overall_badge"],
+            "stages_verified": summary["stages_verified"],
+            "stages_skipped": summary["stages_skipped"],
+            "stages_executed": summary["stages_executed"],
+            "stages_passed": summary["stages_passed"],
             "motion_qc_status": stage_map.get(2, "NOT_RUN"),
             "registration_status": _all_passed((12, 13)),
             "parcellation_status": _all_passed((20, 21)),

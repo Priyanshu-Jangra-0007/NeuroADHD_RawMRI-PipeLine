@@ -987,17 +987,21 @@ async function refreshPipelineVerification() {
     const isPassStatus = (st) => st === "VERIFIED" || st === "PASSED" || st === "APPLIED" || st === "COMPLETE";
     const isFailStatus = (st) => st === "FAILED" || String(st).startsWith("FAILED_") || String(st).startsWith("REJECTED_");
     const isSkipStatus = (st) => String(st).startsWith("SKIPPED_");
+    const isPreFailCompletedStatus = (st) => st === "COMPLETED_BEFORE_FAILURE";
 
-    const verifiedCount = data.stages_verified ?? stages.filter((s) => isPassStatus(s.status) || isSkipStatus(s.status)).length;
+    const verifiedCount = data.stages_verified ?? stages.filter((s) => isPassStatus(s.status)).length;
+    const skippedCount = data.stages_skipped ?? stages.filter((s) => isSkipStatus(s.status)).length;
     const hasFailure = data.status === "FAILED" || stages.some((s) => isFailStatus(s.status));
-    const derivedStatus = data.status || (hasFailure ? "FAILED" : verifiedCount === 0 ? "NOT_RUN" : verifiedCount < totalStages ? "PARTIAL" : "VERIFIED");
+    const anyExecuted = stages.some((s) => s.status && s.status !== "NOT_RUN") || verifiedCount > 0 || skippedCount > 0;
+    const allPassOrSkip = stages.length > 0 && stages.every((s) => isPassStatus(s.status) || isSkipStatus(s.status));
+    const derivedStatus = data.status || (hasFailure ? "FAILED" : !anyExecuted ? "NOT_RUN" : allPassOrSkip ? "VERIFIED" : "PARTIAL");
 
     if ($("verificationBadge")) {
-      $("verificationBadge").textContent = data.badge || `SYNTHETIC PIPELINE ${derivedStatus}`;
+      $("verificationBadge").textContent = data.badge || `SYNTHETIC PIPELINE ${derivedStatus} (${verifiedCount}/${totalStages} passed, ${skippedCount} skipped)`;
       $("verificationBadge").className = derivedStatus === "VERIFIED" ? "auth-approved-badge" : "auth-locked-badge";
     }
     if ($("verifBadgeTop")) {
-      $("verifBadgeTop").textContent = `${derivedStatus} (${verifiedCount}/${totalStages})`;
+      $("verifBadgeTop").textContent = `${derivedStatus} (${verifiedCount}/${totalStages} passed, ${skippedCount} skipped)`;
       if (derivedStatus === "FAILED" || hasFailure) {
         $("verifBadgeTop").className = "panel-badge badge-red";
       } else if (derivedStatus === "VERIFIED") {
@@ -1010,7 +1014,7 @@ async function refreshPipelineVerification() {
       const srcSuffix = data.stage_status_source && data.stage_status_source !== "NOT_RUN"
         ? ` · ${data.stage_status_source}`
         : "";
-      $("verifPipelineStatus").textContent = `${derivedStatus} (${verifiedCount}/${totalStages} Stages${srcSuffix})`;
+      $("verifPipelineStatus").textContent = `${derivedStatus} (${verifiedCount}/${totalStages} passed, ${skippedCount} skipped${srcSuffix})`;
     }
     if ($("verifRealDataStatus")) {
       $("verifRealDataStatus").textContent = data.safety_gate?.real_scan_pipeline_status || "LOCKED (Pending Auth)";
@@ -1036,6 +1040,7 @@ async function refreshPipelineVerification() {
         if (isPassStatus(st)) itemClass = "completed";
         else if (isFailStatus(st)) itemClass = "failed";
         else if (isSkipStatus(st)) itemClass = "skipped";
+        else if (isPreFailCompletedStatus(st)) itemClass = "completed-before-failure";
         return `<div class="stage-item ${itemClass}">
           <span class="stage-dot"></span>
           <span class="stage-num">${String(s.stage).padStart(2, "0")}</span>

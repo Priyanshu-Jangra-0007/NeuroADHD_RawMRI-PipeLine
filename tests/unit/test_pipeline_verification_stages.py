@@ -161,7 +161,7 @@ def test_no_runs_at_all_reports_not_run_and_zero_verified(tmp_path: Path) -> Non
         payload = app.pipeline_verification_status()
 
         assert payload["status"] == "NOT_RUN"
-        assert payload["badge"] == "SYNTHETIC PIPELINE NOT_RUN"
+        assert payload["badge"] == "SYNTHETIC PIPELINE NOT_RUN (0/23 passed, 0 skipped)"
         assert payload["stages_total"] == 23
         assert payload["stages_verified"] == 0
         assert payload["stages_executed"] == 0
@@ -192,7 +192,7 @@ def test_no_runs_at_all_reports_not_run_and_zero_verified(tmp_path: Path) -> Non
                 with opener.open(req, timeout=5) as resp:
                     http_payload = json.loads(resp.read().decode("utf-8"))
                 assert http_payload["status"] == "NOT_RUN"
-                assert http_payload["badge"] == "SYNTHETIC PIPELINE NOT_RUN"
+                assert http_payload["badge"] == "SYNTHETIC PIPELINE NOT_RUN (0/23 passed, 0 skipped)"
                 assert http_payload["stages_verified"] == 0
                 assert all(s["status"] == "NOT_RUN" for s in http_payload["stages"])
             finally:
@@ -268,12 +268,12 @@ def test_newest_run_failed_hides_older_success_and_marks_unreached_not_run(tmp_p
 
     by_stage = {item["stage"]: item for item in payload["stages"]}
     assert payload["status"] == "FAILED"
-    assert payload["badge"] == "SYNTHETIC PIPELINE FAILED"
-    assert payload["stages_verified"] == 11
+    assert payload["badge"] == "SYNTHETIC PIPELINE FAILED (0/23 passed, 0 skipped)"
+    assert payload["stages_verified"] == 0
     assert "cohort_20261209T020000_new" in payload["stage_status_source"]
 
     for n in range(1, 12):
-        assert by_stage[n]["status"] == "PASSED"
+        assert by_stage[n]["status"] == "COMPLETED_BEFORE_FAILURE"
         assert by_stage[n]["source"] == "run"
     assert by_stage[12]["status"] == "FAILED"
     assert by_stage[12]["source"] == "run"
@@ -281,7 +281,7 @@ def test_newest_run_failed_hides_older_success_and_marks_unreached_not_run(tmp_p
         assert by_stage[n]["status"] == "NOT_RUN", f"Stage {n} after failure must be NOT_RUN"
         assert by_stage[n]["source"] == "none"
 
-    assert payload["motion_qc"]["status"] == "PASSED"
+    assert payload["motion_qc"]["status"] == "COMPLETED_BEFORE_FAILURE"
     assert payload["registration"]["status"] == "FAILED"
     assert payload["parcellation"]["status"] == "NOT_RUN"
     assert payload["correlation_recovery"]["status"] == "NOT_RUN"
@@ -332,9 +332,9 @@ def test_one_failed_subject_among_several_reports_failed(tmp_path: Path) -> None
 
     by_stage = {item["stage"]: item for item in payload["stages"]}
     assert payload["status"] == "FAILED"
-    assert payload["badge"] == "SYNTHETIC PIPELINE FAILED"
-    assert payload["stages_verified"] == 7
-    assert by_stage[7]["status"] == "PASSED"
+    assert payload["badge"] == "SYNTHETIC PIPELINE FAILED (0/23 passed, 0 skipped)"
+    assert payload["stages_verified"] == 0
+    assert by_stage[7]["status"] == "COMPLETED_BEFORE_FAILURE"
     assert by_stage[8]["status"] == "FAILED"
     for n in range(9, 24):
         assert by_stage[n]["status"] == "NOT_RUN"
@@ -353,8 +353,9 @@ def test_newest_run_success_derives_verified_status_and_skips_honestly(tmp_path:
 
     by_stage = {item["stage"]: item for item in payload["stages"]}
     assert payload["status"] == "VERIFIED"
-    assert payload["badge"] == "SYNTHETIC PIPELINE VERIFIED"
-    assert payload["stages_verified"] == 23
+    assert payload["badge"] == "SYNTHETIC PIPELINE VERIFIED (20/23 passed, 3 skipped)"
+    assert payload["stages_verified"] == 20
+    assert payload["stages_skipped"] == 3
     assert payload["stages_executed"] == 23
     assert payload["stages_passed"] == 20
     assert by_stage[3]["status"] == "SKIPPED_MISSING_METADATA"
@@ -418,8 +419,8 @@ def test_validation_report_without_run_derives_partial_when_defacing_not_run(tmp
 
     by_stage = {item["stage"]: item for item in payload["stages"]}
     assert payload["status"] == "PARTIAL"
-    assert payload["badge"] == "SYNTHETIC PIPELINE PARTIAL"
-    assert payload["stages_verified"] == 22
+    assert payload["badge"] == "SYNTHETIC PIPELINE PARTIAL (21/23 passed, 1 skipped)"
+    assert payload["stages_verified"] == 21
     assert by_stage[7]["status"] == "NOT_RUN"
     assert by_stage[8]["status"] == "PASSED"
     assert by_stage[23]["status"] == "PASSED"
@@ -478,7 +479,7 @@ global.fetch = async (url) => {
     if (mode === "not_run") {
       payload = {
         status: "NOT_RUN",
-        badge: "SYNTHETIC PIPELINE NOT_RUN",
+        badge: "SYNTHETIC PIPELINE NOT_RUN (0/23 passed, 0 skipped)",
         stages_total: 23,
         stages_verified: 0,
         stages_executed: 0,
@@ -495,7 +496,7 @@ global.fetch = async (url) => {
     } else if (mode === "failed") {
       payload = {
         status: "FAILED",
-        badge: "SYNTHETIC PIPELINE FAILED",
+        badge: "SYNTHETIC PIPELINE FAILED (1/23 passed, 0 skipped)",
         stages_total: 23,
         stages_verified: 1,
         stages_executed: 2,
@@ -513,11 +514,12 @@ global.fetch = async (url) => {
     } else {
       payload = {
         status: "VERIFIED",
-        badge: "SYNTHETIC PIPELINE VERIFIED",
+        badge: "SYNTHETIC PIPELINE VERIFIED (22/23 passed, 1 skipped)",
         stages_total: 23,
-        stages_verified: 23,
+        stages_verified: 22,
+        stages_skipped: 1,
         stages_executed: 23,
-        stages_passed: 21,
+        stages_passed: 22,
         stage_status_source: "run:cohort_ok",
         stages: [
           { stage: 1, name: "BIDS Input", status: "PASSED", source: "run" },
@@ -542,26 +544,26 @@ const app = require(path.resolve(process.argv[1]));
 
 (async () => {
   await app.refreshPipelineVerification();
-  assert.strictEqual(els.verificationBadge.textContent, "SYNTHETIC PIPELINE NOT_RUN");
-  assert.strictEqual(els.verifBadgeTop.textContent, "NOT_RUN (0/23)");
+  assert.strictEqual(els.verificationBadge.textContent, "SYNTHETIC PIPELINE NOT_RUN (0/23 passed, 0 skipped)");
+  assert.strictEqual(els.verifBadgeTop.textContent, "NOT_RUN (0/23 passed, 0 skipped)");
   assert.strictEqual(els.verifBadgeTop.className, "panel-badge badge-amber");
-  assert.ok(els.verifPipelineStatus.textContent.includes("NOT_RUN (0/23 Stages)"));
+  assert.ok(els.verifPipelineStatus.textContent.includes("NOT_RUN (0/23 passed, 0 skipped)"));
   assert.strictEqual(els.verifCorrPos.textContent, "NOT_RUN");
   assert.strictEqual(els.verifCorrNeg.textContent, "NOT_RUN");
   assert.ok(els.stageListWrap.innerHTML.includes("stage-item not-run"));
 
   mode = "failed";
   await app.refreshPipelineVerification();
-  assert.strictEqual(els.verificationBadge.textContent, "SYNTHETIC PIPELINE FAILED");
-  assert.strictEqual(els.verifBadgeTop.textContent, "FAILED (1/23)");
+  assert.strictEqual(els.verificationBadge.textContent, "SYNTHETIC PIPELINE FAILED (1/23 passed, 0 skipped)");
+  assert.strictEqual(els.verifBadgeTop.textContent, "FAILED (1/23 passed, 0 skipped)");
   assert.strictEqual(els.verifBadgeTop.className, "panel-badge badge-red");
   assert.ok(els.stageListWrap.innerHTML.includes("stage-item failed"));
   assert.ok(els.stageListWrap.innerHTML.includes("stage-item not-run"));
 
   mode = "verified";
   await app.refreshPipelineVerification();
-  assert.strictEqual(els.verificationBadge.textContent, "SYNTHETIC PIPELINE VERIFIED");
-  assert.strictEqual(els.verifBadgeTop.textContent, "VERIFIED (23/23)");
+  assert.strictEqual(els.verificationBadge.textContent, "SYNTHETIC PIPELINE VERIFIED (22/23 passed, 1 skipped)");
+  assert.strictEqual(els.verifBadgeTop.textContent, "VERIFIED (22/23 passed, 1 skipped)");
   assert.strictEqual(els.verifBadgeTop.className, "panel-badge badge-green");
   assert.ok(els.stageListWrap.innerHTML.includes("stage-item completed"));
   assert.ok(els.stageListWrap.innerHTML.includes("stage-item skipped"));
@@ -569,3 +571,161 @@ const app = require(path.resolve(process.argv[1]));
 """
     proc = subprocess.run(["node", "-e", node_script, str(app_js)], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, f"Node UI verification test failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+
+
+def test_real_runner_forced_stage8_failure_reports_honest_prefailure_statuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Real cohort failure at Stage 8 surfaces STC/SDC/Defacing reports and COMPLETED_BEFORE_FAILURE."""
+    from scripts.run_synthetic_cohort import run_synthetic_cohort
+
+    monkeypatch.setenv("NEUROADHD_HMAC_KEY", "test_hmac_key")
+    cohorts_root = tmp_path / "cohorts"
+    cohort_dir = cohorts_root / "cohort_20261209T060000_stage8fail"
+    cohort_dir.mkdir(parents=True)
+
+    with mock.patch("scripts.run_poc_v2.extract_anatomical_brain", side_effect=RuntimeError("forced stage 8 failure")):
+        cohort_res = run_synthetic_cohort(
+            cohort_dir,
+            n_subjects=1,
+            t_vol=50,
+            seed=42,
+            atlas_mode="synthetic_phantom",
+            registration_profile="fast",
+        )
+    assert cohort_res["status"] == "FAILED"
+
+    with mock.patch.object(serve_dashboard, "OUTPUT_ROOT", cohorts_root), mock.patch.dict(
+        os.environ, _empty_validation_env(tmp_path), clear=False
+    ):
+        payload = serve_dashboard.DashboardApplication().pipeline_verification_status()
+
+    by_stage = {item["stage"]: item for item in payload["stages"]}
+    assert payload["status"] == "FAILED"
+    assert "(1/23 passed, 2 skipped)" in payload["badge"]
+    assert payload["stages_verified"] == 1
+    assert payload["stages_passed"] == 1
+    assert payload["stages_skipped"] == 2
+
+    # Stage 3 applied STC report, Stage 4 skipped SDC report, Stage 7 skipped defacing report
+    assert by_stage[3]["status"] == "APPLIED"
+    assert by_stage[4]["status"] == "SKIPPED_NO_ASSOCIATED_FIELDMAP"
+    assert by_stage[7]["status"] == "SKIPPED_TOOL_UNAVAILABLE"
+
+    # Earlier stages without per-stage reports do not claim PASSED
+    for n in (1, 2, 5, 6):
+        assert by_stage[n]["status"] == "COMPLETED_BEFORE_FAILURE"
+
+    assert by_stage[8]["status"] == "FAILED"
+    for n in range(9, 24):
+        assert by_stage[n]["status"] == "NOT_RUN"
+
+
+def test_dashboard_ui_never_reports_23_of_23_when_stages_skipped_and_styles_prefailure() -> None:
+    """Dashboard JS renders stages_skipped, distinct CSS classes, and never shows 23/23 when skips exist."""
+    app_js = Path(__file__).resolve().parents[2] / "frontend" / "app.js"
+    styles_css = Path(__file__).resolve().parents[2] / "frontend" / "styles.css"
+    css_text = styles_css.read_text(encoding="utf-8")
+    assert ".stage-item.completed-before-failure" in css_text
+    assert ".stage-item.skipped" in css_text
+    assert ".stage-item.completed" in css_text
+
+    node_script = r"""
+const assert = require("assert");
+const path = require("path");
+function makeEl() { return { textContent: "", innerHTML: "", className: "", classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } }, style: {}, disabled: false, value: "", options: [], children: [], appendChild() {}, addEventListener() {}, querySelectorAll() { return []; }, setAttribute() {} }; }
+const els = new Proxy({}, { get(t, p) { if (!t[p]) t[p] = makeEl(); return t[p]; } });
+global.document = {
+  getElementById: (id) => els[id],
+  createElement: () => makeEl(),
+  querySelectorAll: () => [],
+  addEventListener: () => {},
+};
+global.window = { devicePixelRatio: 1 };
+let mode = "skipped_verified";
+const PASS_STATUSES = new Set(["PASSED", "APPLIED", "VERIFIED", "COMPLETE"]);
+function makeStages(overrides) {
+  const list = [];
+  for (let i = 1; i <= 23; i++) {
+    list.push({ stage: i, name: `Stage ${i}`, status: overrides[i] || "PASSED", source: "run" });
+  }
+  return list;
+}
+function assertStageCountInvariant(payload) {
+  const passed = payload.stages.filter((s) => PASS_STATUSES.has(s.status)).length;
+  const skipped = payload.stages.filter((s) => String(s.status).startsWith("SKIPPED_")).length;
+  const other = payload.stages.filter((s) => s.status === "NOT_RUN" || s.status === "COMPLETED_BEFORE_FAILURE" || String(s.status).startsWith("FAILED") || String(s.status).startsWith("REJECTED_")).length;
+  assert.strictEqual(passed, payload.stages_verified);
+  assert.strictEqual(skipped, payload.stages_skipped);
+  assert.strictEqual(passed + skipped + other, 23);
+  assert.strictEqual(payload.stages_total, 23);
+}
+const payloads = {
+  skipped_verified: {
+    status: "VERIFIED",
+    badge: "SYNTHETIC PIPELINE VERIFIED (20/23 passed, 3 skipped)",
+    stages_total: 23,
+    stages_verified: 20,
+    stages_skipped: 3,
+    stages_passed: 20,
+    stage_status_source: "run:cohort_ok",
+    stages: makeStages({ 3: "SKIPPED_MISSING_METADATA", 4: "SKIPPED_NO_ASSOCIATED_FIELDMAP", 7: "SKIPPED_TOOL_UNAVAILABLE" }),
+    parcellation: { atlas: "Craddock CC200", rois: 200, edges: 19900, status: "PASSED" },
+  },
+  failed_prefailure: {
+    status: "FAILED",
+    badge: "SYNTHETIC PIPELINE FAILED (1/23 passed, 2 skipped)",
+    stages_total: 23,
+    stages_verified: 1,
+    stages_skipped: 2,
+    stages_passed: 1,
+    stage_status_source: "run:cohort_fail (FAILED)",
+    stages: makeStages({
+      1: "COMPLETED_BEFORE_FAILURE",
+      2: "COMPLETED_BEFORE_FAILURE",
+      3: "APPLIED",
+      4: "SKIPPED_NO_ASSOCIATED_FIELDMAP",
+      5: "COMPLETED_BEFORE_FAILURE",
+      6: "COMPLETED_BEFORE_FAILURE",
+      7: "SKIPPED_TOOL_UNAVAILABLE",
+      8: "FAILED",
+      9: "NOT_RUN", 10: "NOT_RUN", 11: "NOT_RUN", 12: "NOT_RUN", 13: "NOT_RUN",
+      14: "NOT_RUN", 15: "NOT_RUN", 16: "NOT_RUN", 17: "NOT_RUN", 18: "NOT_RUN",
+      19: "NOT_RUN", 20: "NOT_RUN", 21: "NOT_RUN", 22: "NOT_RUN", 23: "NOT_RUN",
+    }),
+    parcellation: { atlas: "Craddock CC200", rois: 200, edges: 19900, status: "NOT_RUN" },
+  },
+};
+global.fetch = async (url) => {
+  if (url === "/api/pipeline/verification") {
+    const payload = payloads[mode];
+    assertStageCountInvariant(payload);
+    return { ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => payload };
+  }
+  return { ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ({}) };
+};
+const app = require(path.resolve(process.argv[1]));
+(async () => {
+  await app.refreshPipelineVerification();
+  assert.ok(!els.verificationBadge.textContent.includes("23/23"));
+  assert.ok(!els.verifBadgeTop.textContent.includes("23/23"));
+  assert.ok(!els.verifPipelineStatus.textContent.includes("23/23"));
+  assert.ok(els.verifBadgeTop.textContent.includes("20/23 passed, 3 skipped"));
+  assert.ok(els.verifPipelineStatus.textContent.includes("20/23 passed, 3 skipped"));
+  assert.ok(els.stageListWrap.innerHTML.includes("stage-item completed"));
+  assert.ok(els.stageListWrap.innerHTML.includes("stage-item skipped"));
+
+  mode = "failed_prefailure";
+  await app.refreshPipelineVerification();
+  assert.ok(!els.verificationBadge.textContent.includes("23/23"));
+  assert.ok(!els.verifBadgeTop.textContent.includes("23/23"));
+  assert.ok(!els.verifPipelineStatus.textContent.includes("23/23"));
+  assert.ok(els.stageListWrap.innerHTML.includes("stage-item completed-before-failure"));
+  assert.ok(els.stageListWrap.innerHTML.includes("stage-item completed"));
+  assert.ok(els.stageListWrap.innerHTML.includes("stage-item skipped"));
+  assert.ok(els.stageListWrap.innerHTML.includes("stage-item failed"));
+  assert.ok(els.stageListWrap.innerHTML.includes("stage-item not-run"));
+})();
+"""
+    proc = subprocess.run(["node", "-e", node_script, str(app_js)], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"Node UI skipped/prefailure test failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
