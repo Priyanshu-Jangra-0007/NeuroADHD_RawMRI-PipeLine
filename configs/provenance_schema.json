@@ -33,6 +33,37 @@
       "type": "integer",
       "minimum": 22
     },
+    "registration": {
+      "type": "object",
+      "required": [
+        "profile",
+        "epi_to_t1w_level_iters",
+        "t1w_to_mni_affine_level_iters",
+        "t1w_to_mni_syn_level_iters"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "profile": {
+          "type": "string",
+          "enum": ["full", "fast"]
+        },
+        "epi_to_t1w_level_iters": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 1 },
+          "minItems": 1
+        },
+        "t1w_to_mni_affine_level_iters": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 1 },
+          "minItems": 1
+        },
+        "t1w_to_mni_syn_level_iters": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 1 },
+          "minItems": 1
+        }
+      }
+    },
     "defacing": {
       "type": "object",
       "required": ["status", "defaced", "manual_visual_review_required", "input_file_unmodified_verified"],

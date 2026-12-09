@@ -1,0 +1,427 @@
+"""Tests for named registration iteration profiles ('full' and 'fast')."""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+from unittest import mock
+
+import nibabel as nib
+import numpy as np
+import pytest
+from dipy.align.imaffine import AffineMap
+from dipy.align.imwarp import DiffeomorphicMap
+
+from scripts.run_poc_v2 import generate_synthetic_phantom_session, run_poc_v2_pipeline
+from scripts.run_synthetic_cohort import run_synthetic_cohort
+from scripts.serve_dashboard import DashboardApplication
+from src.dashboard.service import DashboardDataService
+from src.preprocessing import (
+    DEFAULT_REGISTRATION_PROFILE,
+    REGISTRATION_PROFILES,
+    get_registration_profile,
+    register_epi_to_t1w,
+    register_t1w_to_mni,
+    resolve_registration_profile,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_full_profile_matches_library_defaults_and_design_config() -> None:
+    """Profile 'full' must match configs/preprocessing_config.example.json and register_* defaults."""
+    assert DEFAULT_REGISTRATION_PROFILE == "full"
+    design_cfg = json.loads(
+        (REPO_ROOT / "configs" / "preprocessing_config.example.json").read_text(encoding="utf-8")
+    )
+    spatial = design_cfg["spatial_preprocessing"]
+    expected_full = {
+        "epi_to_t1w_level_iters": spatial["coregistration"]["levels"],
+        "t1w_to_mni_affine_level_iters": spatial["normalization"]["affine_stage"]["levels"],
+        "t1w_to_mni_syn_level_iters": spatial["normalization"]["nonlinear_stage"]["levels"],
+    }
+    assert expected_full == {
+        "epi_to_t1w_level_iters": [40, 20, 10],
+        "t1w_to_mni_affine_level_iters": [40, 20, 10],
+        "t1w_to_mni_syn_level_iters": [10, 5],
+    }
+    assert REGISTRATION_PROFILES["full"] == expected_full
+    assert REGISTRATION_PROFILES["fast"] == {
+        "epi_to_t1w_level_iters": [10],
+        "t1w_to_mni_affine_level_iters": [10],
+        "t1w_to_mni_syn_level_iters": [5],
+    }
+
+    shape = (16, 16, 12)
+    aff = np.eye(4, dtype=np.float64)
+    vol = np.ones(shape, dtype=np.float32)
+    img_epi = nib.Nifti1Image(vol, aff)
+    img_t1 = nib.Nifti1Image(vol, aff)
+    img_mni = nib.Nifti1Image(vol, aff)
+
+    with mock.patch("src.preprocessing.registration.transform_centers_of_mass") as mock_com, mock.patch(
+        "src.preprocessing.registration.AffineRegistration"
+    ) as mock_affreg, mock.patch(
+        "src.preprocessing.registration.SymmetricDiffeomorphicRegistration"
+    ) as mock_sdr:
+        identity_aff = AffineMap(np.eye(4), domain_grid2world=aff, codomain_grid2world=aff)
+        identity_syn = DiffeomorphicMap(
+            3,
+            disp_shape=shape,
+            disp_grid2world=aff,
+            domain_shape=shape,
+            domain_grid2world=aff,
+            codomain_shape=shape,
+            codomain_grid2world=aff,
+        )
+        mock_com.return_value = identity_aff
+        mock_affreg.return_value.optimize.return_value = identity_aff
+        mock_sdr.return_value.optimize.return_value = identity_syn
+
+        register_epi_to_t1w(img_epi, img_t1)
+        assert mock_affreg.call_args.kwargs["level_iters"] == expected_full["epi_to_t1w_level_iters"]
+
+        register_t1w_to_mni(img_t1, img_mni)
+        assert mock_affreg.call_args_list[1].kwargs["level_iters"] == expected_full["t1w_to_mni_affine_level_iters"]
+        assert mock_sdr.call_args.kwargs["level_iters"] == expected_full["t1w_to_mni_syn_level_iters"]
+
+        register_epi_to_t1w(img_epi, img_t1, registration_profile="fast")
+        assert mock_affreg.call_args_list[2].kwargs["level_iters"] == REGISTRATION_PROFILES["fast"]["epi_to_t1w_level_iters"]
+
+
+def test_invalid_profile_and_get_registration_profile_returns_copy() -> None:
+    prof = get_registration_profile("full")
+    prof["epi_to_t1w_level_iters"].append(999)
+    assert REGISTRATION_PROFILES["full"]["epi_to_t1w_level_iters"] == [40, 20, 10]
+
+    with pytest.raises(ValueError, match="Unsupported registration profile"):
+        get_registration_profile("turbo")
+
+
+def test_run_poc_v2_passes_profile_and_records_provenance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """run_poc_v2_pipeline defaults to 'full', passes profile iterations through, and records provenance."""
+    monkeypatch.setenv("NEUROADHD_HMAC_KEY", "test_hmac_key")
+    inputs_dir = tmp_path / "inputs"
+    synth = generate_synthetic_phantom_session(inputs_dir, t_vol=55, seed=7)
+
+    target_aff = nib.load(str(synth["cc200_atlas"])).affine
+    target_shape = nib.load(str(synth["cc200_atlas"])).shape[:3]
+    epi_aff = nib.load(str(synth["bold_nii"])).affine
+    epi_shape = nib.load(str(synth["bold_nii"])).shape[:3]
+
+    captured_calls: list[dict] = []
+
+    def _fake_reg_epi(mean_epi, t1_brain, level_iters=None, **kwargs):
+        captured_calls.append({"stage": "epi_to_t1w", "level_iters": level_iters})
+        return np.eye(4, dtype=np.float64), AffineMap(
+            np.eye(4, dtype=np.float64),
+            domain_grid_shape=t1_brain.shape[:3],
+            domain_grid2world=t1_brain.affine,
+            codomain_grid_shape=epi_shape,
+            codomain_grid2world=epi_aff,
+        )
+
+    def _fake_reg_mni(t1_brain, mni_img, affine_level_iters=None, syn_level_iters=None, **kwargs):
+        captured_calls.append(
+            {
+                "stage": "t1w_to_mni",
+                "affine_level_iters": affine_level_iters,
+                "syn_level_iters": syn_level_iters,
+            }
+        )
+        syn_map = DiffeomorphicMap(
+            3,
+            disp_shape=target_shape,
+            disp_grid2world=target_aff,
+            domain_shape=t1_brain.shape[:3],
+            domain_grid2world=t1_brain.affine,
+            codomain_shape=target_shape,
+            codomain_grid2world=target_aff,
+        )
+        syn_map.forward = np.zeros((*target_shape, 3), dtype=np.float32)
+        syn_map.backward = np.zeros((*target_shape, 3), dtype=np.float32)
+        syn_map.is_inverse = True
+        return np.eye(4, dtype=np.float64), syn_map
+
+    # Fast synthetic motion substitute keeps this unit test focused strictly on registration routing
+    def _fast_motion(bold_img):
+        t_vol = bold_img.shape[3]
+        ident = AffineMap(
+            np.eye(4, dtype=np.float64),
+            domain_grid_shape=bold_img.shape[:3],
+            domain_grid2world=bold_img.affine,
+            codomain_grid_shape=bold_img.shape[:3],
+            codomain_grid2world=bold_img.affine,
+        )
+        rng = np.random.default_rng(123)
+        params = rng.normal(0.0, 0.05, size=(t_vol, 6))
+        fd = np.abs(rng.normal(0.0, 0.02, size=t_vol))
+        fd[0] = 0.0
+        return [ident] * t_vol, params, fd
+
+    for requested_profile, expected_key in [(None, "full"), ("fast", "fast")]:
+        captured_calls.clear()
+        out_dir = tmp_path / f"out_{expected_key}"
+        kwargs = {
+            "bold_path": synth["bold_nii"],
+            "bold_json_path": synth["bold_json"],
+            "t1w_path": synth["t1w_nii"],
+            "atlas_path": synth["cc200_atlas"],
+            "template_path": synth["mni_template"],
+            "output_dir": out_dir,
+            "manifest_path": synth["synthetic_manifest"],
+        }
+        if requested_profile is not None:
+            kwargs["registration_profile"] = requested_profile
+
+        with mock.patch("scripts.run_poc_v2.estimate_motion_parameters", side_effect=_fast_motion), mock.patch(
+            "scripts.run_poc_v2.register_epi_to_t1w", side_effect=_fake_reg_epi
+        ), mock.patch("scripts.run_poc_v2.register_t1w_to_mni", side_effect=_fake_reg_mni):
+            res = run_poc_v2_pipeline(**kwargs)
+
+        expected_spec = get_registration_profile(expected_key)
+        assert captured_calls == [
+            {"stage": "epi_to_t1w", "level_iters": expected_spec["epi_to_t1w_level_iters"]},
+            {
+                "stage": "t1w_to_mni",
+                "affine_level_iters": expected_spec["t1w_to_mni_affine_level_iters"],
+                "syn_level_iters": expected_spec["t1w_to_mni_syn_level_iters"],
+            },
+        ]
+        prov = json.loads((Path(res["output_dir"]) / "provenance.json").read_text(encoding="utf-8"))
+        assert prov["registration"] == {
+            "profile": expected_key,
+            **expected_spec,
+        }
+
+
+def test_cohort_runner_passes_registration_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NEUROADHD_HMAC_KEY", "test_hmac_key")
+    seen_profiles: list[str] = []
+
+    def _fake_pipe(**kwargs):
+        seen_profiles.append(kwargs["registration_profile"])
+        sub = kwargs["subject_id"]
+        run_dir = Path(kwargs["output_dir"]) / sub / "run_1"
+        run_dir.mkdir(parents=True, exist_ok=True)
+        prov_path = run_dir / "provenance.json"
+        prov_path.write_text(json.dumps({"registration": {"profile": kwargs["registration_profile"]}}), encoding="utf-8")
+        import hashlib
+
+        digest = hashlib.sha256(prov_path.read_bytes()).hexdigest()
+        (run_dir / "output_manifest.json").write_text(
+            json.dumps({"status": "SUCCESS", "artifacts": {"provenance": {"filename": "provenance.json", "sha256": digest}}}),
+            encoding="utf-8",
+        )
+        return {"status": "SUCCESS", "output_dir": run_dir, "runtime_seconds": 0.1, "peak_rss_gb": 0.1}
+
+    with mock.patch("scripts.run_synthetic_cohort.run_poc_v2_pipeline", side_effect=_fake_pipe):
+        run_synthetic_cohort(tmp_path / "cohort_default", n_subjects=1)
+        run_synthetic_cohort(tmp_path / "cohort_full", n_subjects=1, registration_profile="full")
+
+    assert seen_profiles == ["fast", "full"]
+
+
+def test_fast_profile_refused_on_non_synthetic_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NEUROADHD_HMAC_KEY", "test_hmac_key")
+    with pytest.raises(ValueError, match="permitted only on strictly synthetic runs"):
+        resolve_registration_profile("fast", is_synthetic=False)
+
+    # 1. Refused when allow_real_scans=True even if authorization gate were bypassed
+    synth = generate_synthetic_phantom_session(tmp_path / "inputs", t_vol=50, seed=1)
+    with mock.patch("src.validation.authorization_gate.ResearchAuthorizationGate.evaluate_register") as mock_eval:
+        mock_eval.return_value = {"overall_authorization_state": "APPROVED_SCOPED"}
+        with pytest.raises(ValueError, match="Registration profile 'fast'.*refused"):
+            run_poc_v2_pipeline(
+                bold_path=synth["bold_nii"],
+                bold_json_path=synth["bold_json"],
+                t1w_path=synth["t1w_nii"],
+                atlas_path=synth["cc200_atlas"],
+                template_path=synth["mni_template"],
+                output_dir=tmp_path / "out_real",
+                allow_real_scans=True,
+                manifest_path=synth["synthetic_manifest"],
+                registration_profile="fast",
+            )
+
+    # 2. Refused if check_safety_guards yields non-synthetic origin even with allow_real_scans=False
+    with mock.patch(
+        "scripts.run_poc_v2.check_safety_guards",
+        return_value={"status": "REAL_DATA_UNVERIFIED"},
+    ):
+        with pytest.raises(ValueError, match="Registration profile 'fast'.*refused"):
+            run_poc_v2_pipeline(
+                bold_path=synth["bold_nii"],
+                bold_json_path=synth["bold_json"],
+                t1w_path=synth["t1w_nii"],
+                atlas_path=synth["cc200_atlas"],
+                template_path=synth["mni_template"],
+                output_dir=tmp_path / "out_nonsynth",
+                allow_real_scans=False,
+                manifest_path=synth["synthetic_manifest"],
+                registration_profile="fast",
+            )
+
+    # 3. Refused in cohort runner if mode='real' and gate bypassed
+    with mock.patch("scripts.run_synthetic_cohort.ResearchAuthorizationGate") as mock_gate:
+        mock_gate.return_value.check_execution_allowed.return_value = None
+        with pytest.raises(ValueError, match="Registration profile 'fast'.*refused"):
+            run_synthetic_cohort(
+                tmp_path / "cohort_real",
+                n_subjects=1,
+                mode="real",
+                allow_real_scans=True,
+                registration_profile="fast",
+            )
+
+    # 4. CLI refuses --allow-real-scans --registration-profile fast and defaults to 'full'
+    cli_real = subprocess.run(
+        [
+            sys.executable,
+            str(REPO_ROOT / "scripts" / "run_poc_v2.py"),
+            "--allow-real-scans",
+            "--registration-profile",
+            "fast",
+        ],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+    )
+    assert cli_real.returncode != 0
+    assert "Registration profile 'fast'" in (cli_real.stderr + cli_real.stdout)
+
+    help_proc = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "scripts" / "run_poc_v2.py"), "--help"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+    )
+    assert help_proc.returncode == 0
+    norm_help = " ".join(help_proc.stdout.split())
+    assert "--registration-profile {full,fast}" in norm_help
+    assert "'full' (default, scientific specification)" in norm_help
+
+
+def test_no_duplicate_reduced_registration_iterations_in_src_or_scripts() -> None:
+    """Grep-style guard ensuring reduced [10]/[5] and duplicate [40,20,10]/[10,5] profiles live only in REGISTRATION_PROFILES."""
+    reg_file = (REPO_ROOT / "src" / "preprocessing" / "registration.py").resolve()
+    reduced_pattern = re.compile(
+        r"(level_iters\s*=\s*\[\s*10\s*\]|affine_level_iters\s*=\s*\[\s*10\s*\]|syn_level_iters\s*=\s*\[\s*5\s*\])"
+    )
+    full_copy_pattern = re.compile(r"\[\s*40\s*,\s*20\s*,\s*10\s*\]")
+
+    for directory in (REPO_ROOT / "src", REPO_ROOT / "scripts"):
+        for py_path in sorted(directory.rglob("*.py")):
+            resolved = py_path.resolve()
+            content = resolved.read_text(encoding="utf-8")
+            if resolved == reg_file:
+                # Inside registration.py, [40, 20, 10] and [10]/[5] may appear only in REGISTRATION_PROFILES
+                assert len(full_copy_pattern.findall(content)) == 2, (
+                    "Full iteration list [40, 20, 10] must be defined only once inside REGISTRATION_PROFILES['full']"
+                )
+                assert not reduced_pattern.search(content)
+            else:
+                assert not reduced_pattern.search(content), f"Found duplicate reduced iteration override in {py_path}"
+                assert not full_copy_pattern.search(content), f"Found duplicate [40, 20, 10] list in {py_path}"
+
+
+def test_dashboard_surfaces_registration_profile_in_launch_log_and_qc_facts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import scripts.serve_dashboard as serve_dashboard
+
+    cohort_root = tmp_path / "cohorts"
+    cohort_root.mkdir(parents=True)
+    monkeypatch.setattr(serve_dashboard, "OUTPUT_ROOT", cohort_root)
+    app = DashboardApplication()
+
+    with pytest.raises(ValueError, match="Unsupported registration profile"):
+        app.start_run({"n_subjects": 1, "registration_profile": "invalid"})
+
+    captured_cmds: list[list[str]] = []
+    mock_proc = mock.MagicMock()
+    mock_proc.pid = 999999
+    mock_proc.wait.return_value = 0
+
+    def _fake_popen(cmd, **kwargs):
+        captured_cmds.append(list(cmd))
+        return mock_proc
+
+    with mock.patch("scripts.serve_dashboard.subprocess.Popen", side_effect=_fake_popen):
+        started = app.start_run({"n_subjects": 1, "atlas_mode": "canonical", "registration_profile": "full"})
+        for t in list(serve_dashboard.threading.enumerate()):
+            if t.name == f"neuroadhd-{started['cohort_id']}":
+                t.join(timeout=5.0)
+
+    assert started["registration_profile"] == "full"
+    assert "--registration-profile" in captured_cmds[0]
+    idx = captured_cmds[0].index("--registration-profile")
+    assert captured_cmds[0][idx + 1] == "full"
+    log_text = app.process_log(started["cohort_id"])["text"]
+    assert "registration_profile=full" in log_text
+
+    # Subject QC detail surfaces provenance["registration"] cleanly
+    cid = "cohort_20261209T090000_000001Z"
+    sid = "sub-synthetic001"
+    run_dir = cohort_root / cid / "runs" / sid / "run_20261209_090001"
+    run_dir.mkdir(parents=True)
+    prov_obj = {
+        "timestamp_utc": "2026-12-09T09:00:01+00:00",
+        "subject_id": sid,
+        "site": "SYNTHETIC_BENCHMARK",
+        "cohort_split": "synthetic",
+        "registration": {"profile": "full", **get_registration_profile("full")},
+        "validation_gates": {
+            "gate1_resources": {"status": "PASSED", "peak_rss_gb": 0.4, "memory_ceiling_gb": 2.5, "runtime_seconds": 10.0},
+            "gate2_bids_input": {"status": "PASSED", "tr_seconds": 2.0, "t_vol": 60},
+            "gate5_roi_coverage": {"status": "PASSED", "n_rois": 200, "zero_variance_rois": 0},
+            "gate6_feature_schema_conformance": {"status": "PASSED", "n_features": 19900, "finite_features": True, "edge_names_ordered": True, "historical_concordance_assessed": False, "historical_concordance_status": "NOT_ASSESSED"},
+        },
+        "hardware_execution": {"runtime_seconds": 10.0, "peak_rss_gb": 0.4},
+    }
+    prov_bytes = json.dumps(prov_obj).encode("utf-8")
+    (run_dir / "provenance.json").write_bytes(prov_bytes)
+    conf_bytes = json.dumps({"num_columns": 31, "matrix_rank": 31, "condition_number": 100.0}).encode("utf-8")
+    (run_dir / "confound_report.json").write_bytes(conf_bytes)
+    fd_bytes = b"framewise_displacement_mm\n0.0\n0.1\n"
+    (run_dir / "framewise_displacement.tsv").write_bytes(fd_bytes)
+    import hashlib
+
+    (run_dir / "output_manifest.json").write_text(
+        json.dumps(
+            {
+                "status": "SUCCESS",
+                "artifacts": {
+                    "provenance": {"filename": "provenance.json", "sha256": hashlib.sha256(prov_bytes).hexdigest()},
+                    "confound": {"filename": "confound_report.json", "sha256": hashlib.sha256(conf_bytes).hexdigest()},
+                    "fd": {"filename": "framewise_displacement.tsv", "sha256": hashlib.sha256(fd_bytes).hexdigest()},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (cohort_root / cid / "cohort_manifest.json").write_text(
+        json.dumps(
+            {
+                "manifest_version": "1.0.0",
+                "run_type": "SYNTHETIC_COHORT_ONLY",
+                "execution_policy": "STRICTLY_SYNTHETIC_ONLY",
+                "real_data_authorized": False,
+                "status": "SUCCESS",
+                "subjects": [{"subject_id": sid, "status": "SUCCESS", "run_output_dir": str(run_dir), "runtime_seconds": 10.0, "peak_rss_gb": 0.4}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    detail = DashboardDataService(cohort_root).get_subject_detail(cid, sid)
+    assert detail["registration_profile"] == "full"
+    assert detail["registration"]["epi_to_t1w_level_iters"] == [40, 20, 10]
+
+    index_html = (REPO_ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+    app_js = (REPO_ROOT / "frontend" / "app.js").read_text(encoding="utf-8")
+    assert 'id="ctrlRegistrationProfile"' in index_html
+    assert "Registration profile" in app_js
+    assert "Registration iters" in app_js
+    assert "registration_profile:" in app_js

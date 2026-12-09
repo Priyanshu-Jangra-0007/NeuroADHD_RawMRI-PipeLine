@@ -631,6 +631,12 @@ async function loadSubject(subjectId) {
       ? `in:${String(defacing.input_sha256).slice(0, 10)}… / out:${defacing.output_sha256 ? `${String(defacing.output_sha256).slice(0, 10)}…` : "unchanged"}`
       : "—";
 
+    const reg = detail.registration;
+    const regProfileLabel = reg?.profile || detail.registration_profile || "Not recorded";
+    const regItersLabel = reg
+      ? `EPI ${(reg.epi_to_t1w_level_iters || []).join("/")} · Aff ${(reg.t1w_to_mni_affine_level_iters || []).join("/")} · SyN ${(reg.t1w_to_mni_syn_level_iters || []).join("/")}`
+      : "—";
+
     const facts = [
       ["TR", detail.tr_seconds == null ? "—" : `${detail.tr_seconds} s`],
       ["BOLD volumes", detail.n_volumes ?? "—"],
@@ -639,6 +645,8 @@ async function loadSubject(subjectId) {
       ["Confound columns", detail.confound_columns ?? "—"],
       ["Confound rank", detail.confound_rank ?? "—"],
       ["Zero-variance ROIs", detail.zero_variance_rois ?? "—"],
+      ["Registration profile", regProfileLabel],
+      ["Registration iters", regItersLabel],
       ["QC thresholds", detail.qc_threshold_status ?? "Pending approval"],
       ["STC status", stc?.status ?? "Not recorded"],
       ["STC direction", stc?.slice_encoding_direction ?? "—"],
@@ -823,6 +831,7 @@ async function startRun(event) {
     t_vol: Number($("ctrlVolumes")?.value || 60),
     seed: Number($("ctrlSeed")?.value || 42),
     atlas_mode: $("ctrlAtlas")?.value || "canonical",
+    registration_profile: $("ctrlRegistrationProfile")?.value || "fast",
     model_inference: Boolean($("modelInference")?.checked),
   };
   try {
