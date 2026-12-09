@@ -203,12 +203,16 @@ def generate_parcellation_qc_overlay(
     output_png_path: Path,
     title: str = "CC200 Parcellation Alignment QC",
 ) -> Path:
-    """Generate 3-plane inspection figure showing CC200 parcel boundaries over mean functional image.
+    """Generate 3-plane inspection figure showing CC200 parcel boundaries over mean MNI-aligned pre-regression BOLD.
+
+    Uses a single fixed grayscale display window computed once per 3D image from
+    the 1st–99th percentiles of in-brain voxels so zero-valued outside-brain
+    background never shifts across orthogonal slices or residual runs.
 
     Parameters
     ----------
     mean_bold_img : nib.Nifti1Image
-        Normalized 3D mean functional image.
+        Normalized 3D mean pre-regression functional image in MNI space.
     atlas_labels_img : nib.Nifti1Image
         CC200 atlas parcellation containing integer labels 1..200.
     output_png_path : Path
@@ -229,7 +233,22 @@ def generate_parcellation_qc_overlay(
     bold_data = np.asanyarray(mean_bold_img.dataobj, dtype=np.float32)
     atlas_data = np.asanyarray(atlas_labels_img.dataobj, dtype=np.int32)
 
-    # Compute slice indices with high parcel density
+    in_brain = (atlas_data > 0) & np.isfinite(bold_data) & (bold_data != 0.0)
+    if not np.any(in_brain):
+        in_brain = np.isfinite(bold_data) & (bold_data != 0.0)
+    if np.any(in_brain):
+        vmin, vmax = (float(val) for val in np.percentile(bold_data[in_brain], [1.0, 99.0]))
+        if vmax <= vmin:
+            full_min = float(np.min(bold_data))
+            full_max = float(np.max(bold_data))
+            if full_max > full_min:
+                vmin, vmax = full_min, full_max
+            else:
+                vmin, vmax = vmin - 1.0, vmax + 1.0
+    else:
+        vmin, vmax = 0.0, 1.0
+
+    # Determine center slice indices along each axis
     nx, ny, nz = bold_data.shape[:3]
     cx, cy, cz = nx // 2, ny // 2, nz // 2
 
@@ -240,7 +259,7 @@ def generate_parcellation_qc_overlay(
     bg_sag = np.rot90(bold_data[cx, :, :])
     edge_sag = np.abs(laplace(atlas_data[cx, :, :].astype(np.float32))) > 0
     edge_sag = np.rot90(edge_sag)
-    axes[0].imshow(bg_sag, cmap="gray", origin="upper")
+    axes[0].imshow(bg_sag, cmap="gray", origin="upper", vmin=vmin, vmax=vmax)
     axes[0].contour(edge_sag, levels=[0.5], colors="cyan", linewidths=0.8)
     axes[0].set_title(f"Sagittal (x={cx})")
     axes[0].axis("off")
@@ -249,7 +268,7 @@ def generate_parcellation_qc_overlay(
     bg_cor = np.rot90(bold_data[:, cy, :])
     edge_cor = np.abs(laplace(atlas_data[:, cy, :].astype(np.float32))) > 0
     edge_cor = np.rot90(edge_cor)
-    axes[1].imshow(bg_cor, cmap="gray", origin="upper")
+    axes[1].imshow(bg_cor, cmap="gray", origin="upper", vmin=vmin, vmax=vmax)
     axes[1].contour(edge_cor, levels=[0.5], colors="cyan", linewidths=0.8)
     axes[1].set_title(f"Coronal (y={cy})")
     axes[1].axis("off")
@@ -258,7 +277,7 @@ def generate_parcellation_qc_overlay(
     bg_ax = np.rot90(bold_data[:, :, cz])
     edge_ax = np.abs(laplace(atlas_data[:, :, cz].astype(np.float32))) > 0
     edge_ax = np.rot90(edge_ax)
-    axes[2].imshow(bg_ax, cmap="gray", origin="upper")
+    axes[2].imshow(bg_ax, cmap="gray", origin="upper", vmin=vmin, vmax=vmax)
     axes[2].contour(edge_ax, levels=[0.5], colors="cyan", linewidths=0.8)
     axes[2].set_title(f"Axial (z={cz})")
     axes[2].axis("off")

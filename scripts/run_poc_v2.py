@@ -1605,13 +1605,13 @@ def run_poc_v2_pipeline(
             qc_tissue_path,
         )
 
-        # 4. CC200 Parcellation QC Overlay
-        mean_cleaned = nib.Nifti1Image(
-            np.mean(np.asanyarray(cleaned_bold.dataobj), axis=3), target_affine
+        # 4. CC200 Parcellation QC Overlay (pre-regression MNI-resampled mean BOLD)
+        mean_mni_bold = nib.Nifti1Image(
+            np.mean(np.asanyarray(resampled_bold.dataobj), axis=3), target_affine
         )
         qc_parcellation_path = sub_out_dir / "qc_parcellation_cc200.png"
         generate_parcellation_qc_overlay(
-            mean_cleaned, atlas_img, qc_parcellation_path, title="QC: CC200 Parcellation Overlay"
+            mean_mni_bold, atlas_img, qc_parcellation_path, title="QC: CC200 Parcellation Overlay"
         )
         print("  -> Overlays saved: Coregistration, Normalization, Tissue Masks, Parcellation.")
 
