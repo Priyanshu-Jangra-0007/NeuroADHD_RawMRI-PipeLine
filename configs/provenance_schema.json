@@ -33,6 +33,40 @@
       "type": "integer",
       "minimum": 22
     },
+    "motion_qc": {
+      "type": "object",
+      "required": [
+        "verdict",
+        "pipeline_status",
+        "reason",
+        "provisional_notice",
+        "total_frames",
+        "scrubbed_frames",
+        "usable_frames",
+        "scrubbed_fraction",
+        "mean_fd_mm",
+        "max_fd_mm",
+        "thresholds"
+      ],
+      "properties": {
+        "verdict": { "type": "string", "enum": ["PASS", "WARN", "REJECT", "INCOMPLETE"] },
+        "pipeline_status": { "type": "string", "enum": ["PASSED", "WARN", "REJECTED_MOTION", "INCOMPLETE"] },
+        "reason": { "type": "string" },
+        "provisional_notice": { "type": "string" },
+        "is_synthetic_run": { "type": "boolean" },
+        "short_duration_expected_synthetic": { "type": "boolean" },
+        "real_data_duration_rule_would_reject": { "type": "boolean" },
+        "tr_seconds": { "type": ["number", "null"] },
+        "total_frames": { "type": "integer", "minimum": 2 },
+        "scrubbed_frames": { "type": "integer", "minimum": 0 },
+        "usable_frames": { "type": "integer", "minimum": 0 },
+        "scrubbed_fraction": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "usable_duration_s": { "type": ["number", "null"] },
+        "mean_fd_mm": { "type": "number", "minimum": 0.0 },
+        "max_fd_mm": { "type": "number", "minimum": 0.0 },
+        "thresholds": { "type": "object" }
+      }
+    },
     "registration": {
       "type": "object",
       "required": [
@@ -246,6 +280,8 @@
         "fd_tsv": { "type": "string" },
         "confounds_tsv": { "type": "string" },
         "confound_report_json": { "type": "string" },
+        "motion_qc_report_json": { "type": "string" },
+        "motion_qc_summary_txt": { "type": "string" },
         "qc_coreg_png": { "type": "string" },
         "qc_norm_png": { "type": "string" },
         "qc_tissue_png": { "type": "string" },
@@ -276,6 +312,8 @@
         "fd_tsv": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
         "confounds_tsv": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
         "confound_report_json": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "motion_qc_report_json": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "motion_qc_summary_txt": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
         "qc_coreg_png": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
         "qc_norm_png": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
         "qc_tissue_png": { "type": "string", "pattern": "^[a-f0-9]{64}$" },

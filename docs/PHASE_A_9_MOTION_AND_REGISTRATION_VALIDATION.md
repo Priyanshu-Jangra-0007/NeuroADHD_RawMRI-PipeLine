@@ -124,3 +124,21 @@ With DIPY optimization running in centred coordinates $T(-c) \cdot \text{affine}
 
 - Under `"full"` (`[40, 20, 10]` affine/rigid, `[10, 5]` SyN), DIPY's `L-BFGS-B` optimizer hit `maxfun` caps on EPI-to-T1w (`0.712s` needed vs `0.300s`, `-0.4731` vs `-0.4871`, `2.86%` worse metric) and T1w-to-MNI affine (`1.392s` vs `0.353s`, `-0.5118` vs `-0.5194`, `1.47%` worse), while SyN stopped at max iterations (`10/5`) below its `12`-iteration `energy_window` (`-216,125.94` vs `-229,121.88`, `5.67%` worse).
 - On the benchmarked canonical `seed=42`, `T=60` run, `[200, 100, 50]` (EPI->T1w, `0.712s`), `[1000, 500, 250]` (T1w->MNI affine, `1.392s`, avoiding the `nfev=56 > maxfun=50` cutoff hit by `[200, 100, 50]`), and `[100, 50, 25]` (SyN, `6.548s` total T1w->MNI) all terminated via optimizer convergence criteria (`CONVERGENCE` / `CONVERGED_OPT_TOL`) with `0` folded voxels (`min det(J) = 0.2567`). `"converged"` is configured as the default profile for non-synthetic execution while keeping `"full"` unchanged for synthetic execution.
+
+---
+
+## 7. Addendum (2026-12-09) — Provisional Motion QC Thresholds & Noise Floor (Step 3)
+
+> [!IMPORTANT]
+> **PROVISIONAL thresholds - not validated on real data.** The motion QC thresholds implemented in [`src/preprocessing/motion_qc.py`](../src/preprocessing/motion_qc.py) are conventional literature defaults and have **not** been validated on authorized NeuroADHD real participant MRI scans.
+
+- **Verdict Rules (`MotionQCConfig`, default `head_radius_mm = 50.0`, `scrub_fd_mm = 0.5`):**
+  - `PASS` (`PASSED`): `mean_fd_mm <= 0.2` AND `scrubbed_fraction <= 0.10` AND `usable_duration_s >= 240.0`
+  - `WARN` (`WARN`): `mean_fd_mm in (0.2, 0.5]` OR `scrubbed_fraction in (0.10, 0.25]` (non-passing; prevents overall `VERIFIED`)
+  - `REJECT` (`REJECTED_MOTION`): `mean_fd_mm > 0.5` OR `scrubbed_fraction > 0.25` OR `usable_duration_s < 240.0` (most severe wins; counts as failure for overall status)
+  - `INCOMPLETE` (`INCOMPLETE`): `tr_seconds` is missing, non-finite, or `<= 0` and no motion-based `REJECT` (`mean_fd_mm > 0.5` or `scrubbed_fraction > 0.25`) applies. If motion-based `REJECT` applies while `tr_seconds` is missing/invalid, `REJECT` (`REJECTED_MOTION`) wins and the reason notes that `TR` is also missing.
+  - Synthetic short-duration flag: the `240 s` minimum usable duration rule remains enforced for real-data mode (`is_synthetic=False`). When `is_synthetic=True` and a short synthetic scan (`< 240 s`) passes FD and scrubbing rules, the report marks `short_duration_expected_synthetic=true` and `real_data_duration_rule_would_reject=true` so the dashboard does not display expected short synthetic runs as real motion failures.
+- **Measured Identical-Volume Noise Floor:**
+  - In a deterministic identical-copy test (`T=6` identical copies of an asymmetric synthetic 3D phantom, `32 x 36 x 28`, `3.0 mm` isotropic), DIPY's rigid optimizer measured per-volume offsets up to `0.2896 deg` and `0.045 mm` (`0.0454 mm`), with identical-volume `FD = 0.0 mm` because frame-to-frame differences cancel.
+  - Because this was a deterministic identical-copy test on a synthetic phantom, the noise floor under real scanner noise is **unknown**.
+- **Step 8 Integration Note (`TODO(Step 8)`):** Step 3 produces `motion_qc_report.json` and `motion_qc_summary.txt` and records `motion_qc` in `provenance.json` for reporting and dashboard visibility only; wiring verdicts/scrubbing into nuisance censoring and model feature extraction is deferred to Step 8.
