@@ -90,10 +90,12 @@ from src.preprocessing.qc import (
 )
 from src.preprocessing.registration import (
     DEFAULT_REGISTRATION_PROFILE,
+    NON_SYNTHETIC_DEFAULT_REGISTRATION_PROFILE,
     REGISTRATION_PROFILES,
     check_process_memory_gb,
     compose_transformations,
     generate_functional_reference,
+    get_default_registration_profile,
     register_epi_to_t1w,
     register_t1w_to_mni,
     resample_4d_bold,
@@ -930,7 +932,7 @@ def run_poc_v2_pipeline(
     defacing_algorithm: Optional[str] = None,
     pydeface_executable: Optional[Union[str, Path]] = None,
     defacing_runner: Optional[Callable[[list], Any]] = None,
-    registration_profile: str = DEFAULT_REGISTRATION_PROFILE,
+    registration_profile: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Execute the complete 23-stage NeuroADHD PoC V2 preprocessing pipeline."""
     bold_path = Path(bold_path)
@@ -1603,13 +1605,13 @@ def run_poc_v2_pipeline(
             qc_tissue_path,
         )
 
-        # 4. CC200 Parcellation QC Overlay
-        mean_cleaned = nib.Nifti1Image(
-            np.mean(np.asanyarray(cleaned_bold.dataobj), axis=3), target_affine
+        # 4. CC200 Parcellation QC Overlay (pre-regression MNI-resampled mean BOLD)
+        mean_mni_bold = nib.Nifti1Image(
+            np.mean(np.asanyarray(resampled_bold.dataobj), axis=3), target_affine
         )
         qc_parcellation_path = sub_out_dir / "qc_parcellation_cc200.png"
         generate_parcellation_qc_overlay(
-            mean_cleaned, atlas_img, qc_parcellation_path, title="QC: CC200 Parcellation Overlay"
+            mean_mni_bold, atlas_img, qc_parcellation_path, title="QC: CC200 Parcellation Overlay"
         )
         print("  -> Overlays saved: Coregistration, Normalization, Tissue Masks, Parcellation.")
 
@@ -2184,15 +2186,19 @@ def main():
     parser.add_argument(
         "--registration-profile",
         choices=tuple(REGISTRATION_PROFILES.keys()),
-        default=DEFAULT_REGISTRATION_PROFILE,
-        help=f"Registration iteration profile: 'full' (default, scientific specification) or 'fast' (synthetic runs only).",
+        default=None,
+        help=(
+            "Registration iteration profile: 'full' (default, scientific specification), "
+            f"'{NON_SYNTHETIC_DEFAULT_REGISTRATION_PROFILE}' (default for non-synthetic runs), or 'fast' (synthetic runs only)."
+        ),
     )
 
     args = parser.parse_args()
 
-    resolve_registration_profile(
+    is_synthetic_cli = args.mode == "synthetic" and not args.allow_real_scans
+    resolved_cli_reg = resolve_registration_profile(
         args.registration_profile,
-        is_synthetic=(args.mode == "synthetic" and not args.allow_real_scans),
+        is_synthetic=is_synthetic_cli,
     )
 
     # Enforce Phase A.6 research authorization gate on CLI execution
@@ -2246,7 +2252,7 @@ def main():
             strict_defacing=args.strict_defacing,
             require_export_ready=args.require_export_ready,
             defacing_algorithm=None if args.defacing_algorithm == "auto" else args.defacing_algorithm,
-            registration_profile=args.registration_profile,
+            registration_profile=resolved_cli_reg["profile"],
         )
         print(f"\nExecution successful. Outputs verified at: {res['output_dir']}")
     else:

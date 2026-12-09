@@ -305,7 +305,7 @@ def test_fast_profile_refused_on_non_synthetic_paths(tmp_path: Path, monkeypatch
     )
     assert help_proc.returncode == 0
     norm_help = " ".join(help_proc.stdout.split())
-    assert "--registration-profile {full,fast}" in norm_help
+    assert "--registration-profile {full,fast,converged}" in norm_help
     assert "'full' (default, scientific specification)" in norm_help
 
 
@@ -473,3 +473,139 @@ def test_real_dipy_diagnostics_recorded_in_provenance_schema(
             assert isinstance(lv["stop_reason"], str) and len(lv["stop_reason"]) > 0
             assert lv["metric_start"] is not None
             assert lv["metric_end"] is not None
+
+
+def test_converged_profile_and_non_synthetic_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """'converged' profile matches measured schedules and is the default on non-synthetic paths."""
+    monkeypatch.setenv("NEUROADHD_HMAC_KEY", "test_hmac_key")
+    assert REGISTRATION_PROFILES["full"] == {
+        "epi_to_t1w_level_iters": [40, 20, 10],
+        "t1w_to_mni_affine_level_iters": [40, 20, 10],
+        "t1w_to_mni_syn_level_iters": [10, 5],
+    }
+    assert REGISTRATION_PROFILES["converged"] == {
+        "epi_to_t1w_level_iters": [200, 100, 50],
+        "t1w_to_mni_affine_level_iters": [1000, 500, 250],
+        "t1w_to_mni_syn_level_iters": [100, 50, 25],
+    }
+
+    assert resolve_registration_profile(is_synthetic=False) == {
+        "profile": "converged",
+        **REGISTRATION_PROFILES["converged"],
+    }
+    assert resolve_registration_profile(is_synthetic=True) == {
+        "profile": "full",
+        **REGISTRATION_PROFILES["full"],
+    }
+    assert resolve_registration_profile("full", is_synthetic=False) == {
+        "profile": "full",
+        **REGISTRATION_PROFILES["full"],
+    }
+
+    synth = generate_synthetic_phantom_session(tmp_path / "inputs", t_vol=50, seed=5)
+    seen_profiles: list[str] = []
+
+    with mock.patch(
+        "scripts.run_synthetic_cohort.ResearchAuthorizationGate"
+    ) as mock_gate, mock.patch(
+        "scripts.run_synthetic_cohort.run_poc_v2_pipeline",
+        side_effect=lambda **kw: seen_profiles.append(kw["registration_profile"])
+        or (_ for _ in ()).throw(RuntimeError("stop_after_dispatch")),
+    ):
+        mock_gate.return_value.check_execution_allowed.return_value = None
+        res_cohort = run_synthetic_cohort(
+            tmp_path / "cohort_real_default",
+            n_subjects=1,
+            mode="real",
+            allow_real_scans=True,
+        )
+    assert seen_profiles == ["converged"]
+    cohort_manifest = json.loads(Path(res_cohort["manifest_path"]).read_text(encoding="utf-8"))
+    assert cohort_manifest["configuration"]["registration_profile"] == "converged"
+
+    captured_poc_reg: list[dict] = []
+
+    def _stop_after_coreg(mean_epi, t1_brain, level_iters=None, **kwargs):
+        captured_poc_reg.append({"level_iters": list(level_iters)})
+        raise RuntimeError("stop_after_epi_to_t1w")
+
+    with mock.patch(
+        "scripts.run_poc_v2.check_safety_guards",
+        return_value={"status": "REAL_DATA_UNVERIFIED"},
+    ), mock.patch("scripts.run_poc_v2.estimate_motion_parameters") as mock_motion, mock.patch(
+        "scripts.run_poc_v2.register_epi_to_t1w", side_effect=_stop_after_coreg
+    ):
+        bold_img = nib.load(str(synth["bold_nii"]))
+        ident = AffineMap(
+            np.eye(4),
+            domain_grid_shape=bold_img.shape[:3],
+            domain_grid2world=bold_img.affine,
+            codomain_grid_shape=bold_img.shape[:3],
+            codomain_grid2world=bold_img.affine,
+        )
+        mock_motion.return_value = ([ident] * bold_img.shape[3], np.zeros((bold_img.shape[3], 6)), np.zeros(bold_img.shape[3]))
+        with pytest.raises(RuntimeError, match="stop_after_epi_to_t1w"):
+            run_poc_v2_pipeline(
+                bold_path=synth["bold_nii"],
+                bold_json_path=synth["bold_json"],
+                t1w_path=synth["t1w_nii"],
+                atlas_path=synth["cc200_atlas"],
+                template_path=synth["mni_template"],
+                output_dir=tmp_path / "out_nonsynth_default",
+                allow_real_scans=False,
+                manifest_path=synth["synthetic_manifest"],
+            )
+    assert captured_poc_reg == [{"level_iters": [200, 100, 50]}]
+
+
+def test_syn_stop_reason_callback_with_mock_energy_lists() -> None:
+    """SyN stop_reason accurately distinguishes CONVERGED_OPT_TOL from MAX_ITERATIONS_REACHED."""
+    from types import SimpleNamespace
+    from dipy.align.imwarp import RegistrationStages, SymmetricDiffeomorphicRegistration
+    from src.preprocessing.registration import _build_syn_diagnostics_callback
+
+    def _run_cb(energy_list: list[float], niter: int, max_iter: int, dipy_level: int = 1) -> dict:
+        records: list[dict] = []
+        cb = _build_syn_diagnostics_callback(records)
+        sdr_mock = SimpleNamespace(
+            current_level=dipy_level,
+            levels=2,
+            level_iters=[max_iter, 10],
+            niter=niter,
+            energy_window=12,
+            opt_tol=1e-5,
+            energy_list=list(energy_list),
+            _approximate_derivative_direct=lambda x, y: SymmetricDiffeomorphicRegistration._approximate_derivative_direct(
+                None, x, y
+            ),
+        )
+        cb(sdr_mock, RegistrationStages.SCALE_END)
+        assert len(records) == 1
+        return records[0]
+
+    # Case 1: Early stopping (niter=14 < max_iter=50). Energies 1..12 were constant (-100.0) so pre-append
+    # derivative is 0.0 <= 1e-5 even though appended iter 14 dropped sharply (-120.0).
+    diag_converged = _run_cb([-100.0] * 13 + [-120.0], niter=14, max_iter=50)
+    assert diag_converged["executed_iterations"] == 14
+    assert diag_converged["requested_iterations"] == 50
+    assert diag_converged["stop_reason"].startswith("CONVERGED_OPT_TOL")
+    assert diag_converged["last_energy_derivative"] == pytest.approx(0.0, abs=1e-9)
+
+    # Case 2: Budget exhaustion with descending energy above opt_tol (niter=20 == max_iter=20).
+    decreasing = [-100.0 - 5.0 * i for i in range(20)]
+    diag_max_above = _run_cb(decreasing, niter=20, max_iter=20)
+    assert diag_max_above["executed_iterations"] == 20
+    assert diag_max_above["stop_reason"].startswith("MAX_ITERATIONS_REACHED (niter=20 == max_iter=20")
+    assert abs(diag_max_above["last_energy_derivative"]) > 1e-5
+
+    # Case 3: Budget exhaustion below or at energy_window (niter=10 == max_iter=10 <= 12).
+    diag_short = _run_cb([-100.0 - float(i) for i in range(10)], niter=10, max_iter=10)
+    assert diag_short["executed_iterations"] == 10
+    assert diag_short["last_energy_derivative"] is None
+    assert "iterations <= energy_window=12" in diag_short["stop_reason"]
+
+    # Case 4: Reached max_iter on the exact iteration where derivative hit <= opt_tol.
+    diag_boundary = _run_cb([-100.0] * 14 + [-105.0], niter=15, max_iter=15)
+    assert diag_boundary["stop_reason"].startswith("MAX_ITERATIONS_REACHED_AND_OPT_TOL_MET")

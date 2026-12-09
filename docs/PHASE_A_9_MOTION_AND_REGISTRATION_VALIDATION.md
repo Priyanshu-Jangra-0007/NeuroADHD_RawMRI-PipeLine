@@ -114,3 +114,13 @@ With DIPY optimization running in centred coordinates $T(-c) \cdot \text{affine}
 - **`test_motion_zero_displacement_recovery`:** `max |t| = 0.000157 mm` (tolerance `< 0.01 mm`), `max |θ| = 0.077866°` (tolerance `< 0.15°`), `FD = 0.0 mm` (**`PASSED`**).
 - **`test_motion_known_translation_recovery`:** `rel_disp_x = 1.520190 mm` (`err = 0.020190 mm`), `rel_disp_y = 1.510227 mm` (`err = 0.010227 mm`, within `delta = 0.05 mm`), `FD_1 = 2.7268 mm > 1.4 mm` (**`PASSED`**).
 - **Cross-origin invariance across `(0, 0, 0)`, `(45, 45, 30)`, `(100, 100, 50)` mm** ([`tests/unit/test_motion_parameter_origin.py`](../tests/unit/test_motion_parameter_origin.py)): Cross-origin divergence on the asymmetric `(24, 24, 20)` ellipsoid phantom dropped from `1.192226°` / `0.038497 mm` (`FD spread 1.345088 mm`) before centring to `0.000e+00°` / `0.000e+00 mm` (`0.000e+00 mm` FD spread) after centring (asserted at `1e-6 mm` and `1e-6 deg`).
+
+---
+
+## 6. Addendum (2026-12-09) — Provisional `"converged"` Registration Profile
+
+> [!IMPORTANT]
+> **PROVISIONAL STATUS:** The `"converged"` registration profile (`epi_to_t1w=[200, 100, 50]`, `t1w_to_mni_affine=[1000, 500, 250]`, `t1w_to_mni_syn=[100, 50, 25]`) was chosen from **one synthetic canonical-atlas subject (`seed=42`, `T=60`)** and is **PROVISIONAL** until re-checked on authorized real data. It is **not** validated on real participant MRI scans.
+
+- Under `"full"` (`[40, 20, 10]` affine/rigid, `[10, 5]` SyN), DIPY's `L-BFGS-B` optimizer hit `maxfun` caps on EPI-to-T1w (`0.712s` needed vs `0.300s`, `-0.4731` vs `-0.4871`, `2.86%` worse metric) and T1w-to-MNI affine (`1.392s` vs `0.353s`, `-0.5118` vs `-0.5194`, `1.47%` worse), while SyN stopped at max iterations (`10/5`) below its `12`-iteration `energy_window` (`-216,125.94` vs `-229,121.88`, `5.67%` worse).
+- On the benchmarked canonical `seed=42`, `T=60` run, `[200, 100, 50]` (EPI->T1w, `0.712s`), `[1000, 500, 250]` (T1w->MNI affine, `1.392s`, avoiding the `nfev=56 > maxfun=50` cutoff hit by `[200, 100, 50]`), and `[100, 50, 25]` (SyN, `6.548s` total T1w->MNI) all terminated via optimizer convergence criteria (`CONVERGENCE` / `CONVERGED_OPT_TOL`) with `0` folded voxels (`min det(J) = 0.2567`). `"converged"` is configured as the default profile for non-synthetic execution while keeping `"full"` unchanged for synthetic execution.
