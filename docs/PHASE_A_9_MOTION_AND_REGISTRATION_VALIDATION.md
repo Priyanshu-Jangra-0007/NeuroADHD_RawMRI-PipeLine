@@ -124,3 +124,20 @@ With DIPY optimization running in centred coordinates $T(-c) \cdot \text{affine}
 
 - Under `"full"` (`[40, 20, 10]` affine/rigid, `[10, 5]` SyN), DIPY's `L-BFGS-B` optimizer hit `maxfun` caps on EPI-to-T1w (`0.712s` needed vs `0.300s`, `-0.4731` vs `-0.4871`, `2.86%` worse metric) and T1w-to-MNI affine (`1.392s` vs `0.353s`, `-0.5118` vs `-0.5194`, `1.47%` worse), while SyN stopped at max iterations (`10/5`) below its `12`-iteration `energy_window` (`-216,125.94` vs `-229,121.88`, `5.67%` worse).
 - On the benchmarked canonical `seed=42`, `T=60` run, `[200, 100, 50]` (EPI->T1w, `0.712s`), `[1000, 500, 250]` (T1w->MNI affine, `1.392s`, avoiding the `nfev=56 > maxfun=50` cutoff hit by `[200, 100, 50]`), and `[100, 50, 25]` (SyN, `6.548s` total T1w->MNI) all terminated via optimizer convergence criteria (`CONVERGENCE` / `CONVERGED_OPT_TOL`) with `0` folded voxels (`min det(J) = 0.2567`). `"converged"` is configured as the default profile for non-synthetic execution while keeping `"full"` unchanged for synthetic execution.
+
+---
+
+## 7. Addendum (2026-12-09) — Provisional Motion QC Thresholds & Noise Floor (Step 3)
+
+> [!IMPORTANT]
+> **PROVISIONAL thresholds - not validated on real data.** The motion QC thresholds implemented in [`src/preprocessing/motion_qc.py`](../src/preprocessing/motion_qc.py) are conventional literature defaults and have **not** been validated on authorized NeuroADHD real participant MRI scans.
+
+- **Verdict Rules (`MotionQCConfig`, default `head_radius_mm = 50.0`, `scrub_fd_mm = 0.5`):**
+  - `PASS` (`PASSED`): `mean_fd_mm <= 0.2` AND `scrubbed_fraction <= 0.10` AND `usable_duration_s >= 240.0`
+  - `WARN` (`WARN`): `mean_fd_mm in (0.2, 0.5]` OR `scrubbed_fraction in (0.10, 0.25]` (non-passing; prevents overall `VERIFIED`)
+  - `REJECT` (`REJECTED_MOTION`): `mean_fd_mm > 0.5` OR `scrubbed_fraction > 0.25` OR `usable_duration_s < 240.0` (most severe wins; counts as failure for overall status)
+  - `INCOMPLETE` (`INCOMPLETE`): `tr_seconds` is missing, non-finite, or `<= 0` (usable duration cannot be computed; non-passing; prevents overall `VERIFIED`)
+- **Known Spurious Rotation Noise Floor Limitation:**
+  - DIPY's Mutual Information rigid estimator exhibits a documented ~`0.08°` spurious rotation noise floor on zero-motion / identical-volume inputs (`0.08° = 0.00139626 rad`; at `50.0 mm` radius, `~0.0698 mm` FD per rotation axis, or up to `~0.2094 mm` if all three rotation axes vary by `0.08°`).
+  - On repeated identical volumes (`T=6`, asymmetric 3D phantom), the deterministic optimizer produces identical per-volume offsets (`max |t| = 0.0454 mm`, `max |θ| = 0.2896°`), yielding `max FD = 0.0000 mm` and `mean FD = 0.0000 mm` because frame-to-frame differences cancel.
+- **Step 8 Integration Note (`TODO(Step 8)`):** Step 3 produces `motion_qc_report.json` and `motion_qc_summary.txt` and records `motion_qc` in `provenance.json` for reporting and dashboard visibility only; wiring verdicts/scrubbing into nuisance censoring and model feature extraction is deferred to Step 8.

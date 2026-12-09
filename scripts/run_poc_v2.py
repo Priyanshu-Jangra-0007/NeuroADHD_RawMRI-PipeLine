@@ -77,6 +77,10 @@ from src.preprocessing.motion import (
     build_friston_24_regressors,
     estimate_motion_parameters,
 )
+from src.preprocessing.motion_qc import (
+    evaluate_motion_qc,
+    write_motion_qc_reports,
+)
 from src.preprocessing.nuisance import (
     build_confound_matrix,
     clean_functional_bold,
@@ -1082,13 +1086,19 @@ def run_poc_v2_pipeline(
         t1w_input_sha256 = compute_sha256(t1w_path)
         bold_json_input_sha256 = compute_sha256(bold_json_path)
         rigid_motion_transforms, motion_params, fd_vector = estimate_motion_parameters(bold_img)
-        mean_fd = float(np.mean(fd_vector))
-        max_fd = float(np.max(fd_vector))
-        scrubbed = int(np.count_nonzero(fd_vector > 0.5))
+        motion_qc_report = evaluate_motion_qc(motion_params, tr_seconds=tr)
+        mean_fd = float(motion_qc_report["mean_fd_mm"])
+        max_fd = float(motion_qc_report["max_fd_mm"])
+        scrubbed = int(motion_qc_report["scrubbed_frames"])
         print(
             f"  -> Estimated from raw BOLD (pre-STC/SDC): Mean FD: {mean_fd:.4f} mm | "
             f"Max FD: {max_fd:.4f} mm | Scrubbed (>0.5mm): {scrubbed} volumes"
         )
+        print(
+            f"  -> Motion QC Verdict: {motion_qc_report['verdict']} "
+            f"[{motion_qc_report['pipeline_status']}] ({motion_qc_report['provisional_notice']})"
+        )
+        # TODO(Step 8): Wire motion_qc_report['verdict'] and scrubbed_frame_indices into model feature extraction.
 
         # -------------------------------------------------------------
         # Stage 3: Metadata-Driven Slice-Timing Correction (DEC-STC-01)
@@ -1651,6 +1661,10 @@ def run_poc_v2_pipeline(
         fd_1d_path = sub_out_dir / "framewise_displacement.tsv"
         fd_df.to_csv(fd_1d_path, sep="\t", index=False)
 
+        motion_qc_paths = write_motion_qc_reports(motion_qc_report, sub_out_dir)
+        motion_qc_report_path = motion_qc_paths["motion_qc_report_json"]
+        motion_qc_summary_path = motion_qc_paths["motion_qc_summary_txt"]
+
         confounds_path = sub_out_dir / "confounds.tsv"
         confounds_df.to_csv(confounds_path, sep="\t", index=False)
 
@@ -1846,6 +1860,21 @@ def run_poc_v2_pipeline(
             "slice_timing_correction": stc_provenance_summary,
             "susceptibility_distortion_correction": sdc_provenance_summary,
             "defacing": defacing_provenance_summary,
+            "motion_qc": {
+                "verdict": motion_qc_report["verdict"],
+                "pipeline_status": motion_qc_report["pipeline_status"],
+                "reason": motion_qc_report["reason"],
+                "provisional_notice": motion_qc_report["provisional_notice"],
+                "tr_seconds": motion_qc_report["tr_seconds"],
+                "total_frames": motion_qc_report["total_frames"],
+                "scrubbed_frames": motion_qc_report["scrubbed_frames"],
+                "usable_frames": motion_qc_report["usable_frames"],
+                "scrubbed_fraction": motion_qc_report["scrubbed_fraction"],
+                "usable_duration_s": motion_qc_report["usable_duration_s"],
+                "mean_fd_mm": motion_qc_report["mean_fd_mm"],
+                "max_fd_mm": motion_qc_report["max_fd_mm"],
+                "thresholds": motion_qc_report["thresholds"],
+            },
             "registration": _build_registration_provenance(reg_profile_cfg, epi_to_t1w_map, syn_map),
             "validation_gates": validation_gates,
             "output_artifacts": output_artifacts_dict,
@@ -2006,6 +2035,8 @@ def run_poc_v2_pipeline(
                 "fd_tsv": sub_out_dir / "framewise_displacement.tsv",
                 "confounds_tsv": sub_out_dir / "confounds.tsv",
                 "confound_report_json": sub_out_dir / "confound_report.json",
+                "motion_qc_report_json": motion_qc_report_path,
+                "motion_qc_summary_txt": motion_qc_summary_path,
                 "qc_coreg_png": sub_out_dir / "qc_registration_epi_to_t1w.png",
                 "qc_norm_png": sub_out_dir / "qc_registration_t1w_to_mni.png",
                 "qc_tissue_png": sub_out_dir / "qc_tissue_masks.png",

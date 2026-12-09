@@ -986,6 +986,8 @@ async function refreshPipelineVerification() {
     const totalStages = data.stages_total ?? 23;
     const isPassStatus = (st) => st === "VERIFIED" || st === "PASSED" || st === "APPLIED" || st === "COMPLETE";
     const isFailStatus = (st) => st === "FAILED" || String(st).startsWith("FAILED_") || String(st).startsWith("REJECTED_");
+    const isWarnStatus = (st) => st === "WARN" || String(st).startsWith("WARN_");
+    const isIncompleteStatus = (st) => st === "INCOMPLETE" || String(st).startsWith("INCOMPLETE_");
     const isSkipStatus = (st) => String(st).startsWith("SKIPPED_");
     const isPreFailCompletedStatus = (st) => st === "COMPLETED_BEFORE_FAILURE";
 
@@ -1039,6 +1041,8 @@ async function refreshPipelineVerification() {
         let itemClass = "not-run";
         if (isPassStatus(st)) itemClass = "completed";
         else if (isFailStatus(st)) itemClass = "failed";
+        else if (isWarnStatus(st)) itemClass = "warn";
+        else if (isIncompleteStatus(st)) itemClass = "incomplete";
         else if (isSkipStatus(st)) itemClass = "skipped";
         else if (isPreFailCompletedStatus(st)) itemClass = "completed-before-failure";
         return `<div class="stage-item ${itemClass}">

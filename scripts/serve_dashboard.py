@@ -87,6 +87,18 @@ def is_stage_failed_status(status: Any) -> bool:
     return st == "FAILED" or st.startswith(("FAILED_", "REJECTED_"))
 
 
+def is_stage_warn_status(status: Any) -> bool:
+    """Return True when a stage status indicates a non-passing warning."""
+    st = str(status or "")
+    return st == "WARN" or st.startswith("WARN_")
+
+
+def is_stage_incomplete_status(status: Any) -> bool:
+    """Return True when a stage status indicates an incomplete check."""
+    st = str(status or "")
+    return st == "INCOMPLETE" or st.startswith("INCOMPLETE_")
+
+
 def summarize_verification_stages(
     stages: List[Dict[str, Any]],
     *,
@@ -97,6 +109,8 @@ def summarize_verification_stages(
     statuses = [str(item.get("status") or "NOT_RUN") for item in stages]
     stages_verified = sum(1 for st in statuses if is_stage_pass_status(st))
     stages_skipped = sum(1 for st in statuses if is_stage_skipped_status(st))
+    stages_warn = sum(1 for st in statuses if is_stage_warn_status(st))
+    stages_incomplete = sum(1 for st in statuses if is_stage_incomplete_status(st))
     stages_executed = sum(1 for st in statuses if st != "NOT_RUN")
     has_stage_failure = any(is_stage_failed_status(st) for st in statuses)
 
@@ -119,6 +133,8 @@ def summarize_verification_stages(
         "stages_total": stages_total,
         "stages_verified": stages_verified,
         "stages_skipped": stages_skipped,
+        "stages_warn": stages_warn,
+        "stages_incomplete": stages_incomplete,
         "stages_executed": stages_executed,
         "stages_passed": stages_verified,
     }
@@ -706,6 +722,7 @@ class DashboardApplication:
                 "method": "Power et al. (2012) Framewise Displacement",
                 "radius_mm": 50.0,
                 "status": resolved["motion_qc_status"],
+                **(resolved.get("motion_qc_details") or {}),
             },
             "registration": {
                 "epi_to_t1w": "3D Rigid Body (Mutual Information)",
@@ -980,6 +997,11 @@ class DashboardApplication:
             return None
 
         motion_present = isinstance(provenance.get("motion_estimation"), dict) and "mean_fd_mm" in provenance["motion_estimation"]
+        motion_qc_obj = provenance.get("motion_qc")
+        if isinstance(motion_qc_obj, dict) and motion_qc_obj.get("pipeline_status"):
+            motion_status = str(motion_qc_obj["pipeline_status"])
+        else:
+            motion_status = "PASSED" if motion_present else "NOT_RUN"
         gate4 = _gate("gate4_spatial_alignment")
         gate5 = _gate("gate5_roi_coverage")
         gate6 = _gate("gate6_feature_schema_conformance")
@@ -1001,7 +1023,7 @@ class DashboardApplication:
 
         statuses: Dict[int, str] = {
             1: _gate("gate2_bids_input") or "NOT_RUN",
-            2: "PASSED" if motion_present else "NOT_RUN",
+            2: motion_status,
             3: stc_status,
             4: sdc_status,
             5: gate4 or ("PASSED" if motion_present and "qc_coreg_png" in artifacts else "NOT_RUN"),
@@ -1091,9 +1113,14 @@ class DashboardApplication:
                 per_subject = [self._stage_statuses_from_run(p) for p in latest_run["provenances"]]
                 for stage_num, _stage_name, _tokens in PIPELINE_STAGE_CATALOG:
                     vals = [sub.get(stage_num, "NOT_RUN") for sub in per_subject]
-                    if any(v == "FAILED" or str(v).startswith(("FAILED_", "REJECTED_")) for v in vals):
-                        run_statuses[stage_num] = "FAILED"
+                    failed_vals = [v for v in vals if is_stage_failed_status(v)]
+                    if failed_vals:
+                        run_statuses[stage_num] = failed_vals[0]
                         run_failed = True
+                    elif any(is_stage_incomplete_status(v) for v in vals):
+                        run_statuses[stage_num] = "INCOMPLETE"
+                    elif any(is_stage_warn_status(v) for v in vals):
+                        run_statuses[stage_num] = "WARN"
                     elif all(v == "NOT_RUN" for v in vals):
                         run_statuses[stage_num] = "NOT_RUN"
                     elif any(v == "NOT_RUN" for v in vals):
@@ -1152,6 +1179,26 @@ class DashboardApplication:
             if isinstance(det, dict) and det.get("deterministic_equality"):
                 det_status = str(det["deterministic_equality"])
 
+        motion_qc_details: Dict[str, Any] = {}
+        if latest_run is not None and not run_failed and latest_run["provenances"]:
+            last_mqc = latest_run["provenances"][-1].get("motion_qc")
+            if isinstance(last_mqc, dict):
+                motion_qc_details = {
+                    k: v
+                    for k, v in last_mqc.items()
+                    if k in {
+                        "verdict",
+                        "reason",
+                        "provisional_notice",
+                        "mean_fd_mm",
+                        "max_fd_mm",
+                        "scrubbed_frames",
+                        "scrubbed_fraction",
+                        "usable_duration_s",
+                        "tr_seconds",
+                    }
+                }
+
         return {
             "stages": stages,
             "source": source_label,
@@ -1159,9 +1206,12 @@ class DashboardApplication:
             "overall_badge": summary["overall_badge"],
             "stages_verified": summary["stages_verified"],
             "stages_skipped": summary["stages_skipped"],
+            "stages_warn": summary["stages_warn"],
+            "stages_incomplete": summary["stages_incomplete"],
             "stages_executed": summary["stages_executed"],
             "stages_passed": summary["stages_passed"],
             "motion_qc_status": stage_map.get(2, "NOT_RUN"),
+            "motion_qc_details": motion_qc_details,
             "registration_status": _all_passed((12, 13)),
             "parcellation_status": _all_passed((20, 21)),
             "correlation_recovery_status": corr_status,
