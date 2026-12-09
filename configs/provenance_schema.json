@@ -45,7 +45,7 @@
       "properties": {
         "profile": {
           "type": "string",
-          "enum": ["full", "fast"]
+          "enum": ["full", "fast", "converged"]
         },
         "epi_to_t1w_level_iters": {
           "type": "array",

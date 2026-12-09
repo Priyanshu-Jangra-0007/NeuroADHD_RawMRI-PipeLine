@@ -34,6 +34,7 @@ from src.preprocessing.qc import (
 )
 from src.preprocessing.registration import (
     DEFAULT_REGISTRATION_PROFILE,
+    NON_SYNTHETIC_DEFAULT_REGISTRATION_PROFILE,
     REGISTRATION_PROFILES,
     apply_composed_sdc_volume,
     compose_sdc_transform,
@@ -41,6 +42,7 @@ from src.preprocessing.registration import (
     compose_volume_transform,
     compute_spatial_dice,
     generate_functional_reference,
+    get_default_registration_profile,
     get_registration_profile,
     register_epi_to_t1w,
     register_t1w_to_mni,
@@ -137,7 +139,9 @@ __all__ = [
     "build_friston_24_regressors",
     "generate_functional_reference",
     "DEFAULT_REGISTRATION_PROFILE",
+    "NON_SYNTHETIC_DEFAULT_REGISTRATION_PROFILE",
     "REGISTRATION_PROFILES",
+    "get_default_registration_profile",
     "get_registration_profile",
     "resolve_registration_profile",
     "register_epi_to_t1w",

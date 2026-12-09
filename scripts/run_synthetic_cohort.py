@@ -366,7 +366,7 @@ def run_synthetic_cohort(
     resume: bool = False,
     continue_on_error: bool = False,
     cohort_profile: str = "standard",
-    registration_profile: str = DEFAULT_REGISTRATION_PROFILE,
+    registration_profile: Optional[str] = None,
     mode: str = "synthetic",
     allow_real_scans: bool = False,
 ) -> Dict[str, Any]:

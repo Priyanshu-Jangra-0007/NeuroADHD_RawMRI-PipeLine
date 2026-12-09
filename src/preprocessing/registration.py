@@ -32,6 +32,7 @@ from scipy.ndimage import map_coordinates
 
 
 DEFAULT_REGISTRATION_PROFILE = "full"
+NON_SYNTHETIC_DEFAULT_REGISTRATION_PROFILE = "converged"
 
 REGISTRATION_PROFILES: Dict[str, Dict[str, List[int]]] = {
     "full": {
@@ -44,7 +45,21 @@ REGISTRATION_PROFILES: Dict[str, Dict[str, List[int]]] = {
         "t1w_to_mni_affine_level_iters": [10],
         "t1w_to_mni_syn_level_iters": [5],
     },
+    # PROVISIONAL: Chosen from one synthetic canonical-atlas subject (seed 42, T=60)
+    # where EPI->T1w converged by [200, 100, 50], T1w->MNI affine cleared maxfun by
+    # [1000, 500, 250], and SyN converged via opt_tol by [100, 50, 25]. Must be
+    # re-checked on authorized real data before claiming empirical real-scan validation.
+    "converged": {
+        "epi_to_t1w_level_iters": [200, 100, 50],
+        "t1w_to_mni_affine_level_iters": [1000, 500, 250],
+        "t1w_to_mni_syn_level_iters": [100, 50, 25],
+    },
 }
+
+
+def get_default_registration_profile(*, is_synthetic: bool = True) -> str:
+    """Return the default registration profile name for synthetic or non-synthetic execution."""
+    return DEFAULT_REGISTRATION_PROFILE if is_synthetic else NON_SYNTHETIC_DEFAULT_REGISTRATION_PROFILE
 
 
 def get_registration_profile(profile: str = DEFAULT_REGISTRATION_PROFILE) -> Dict[str, List[int]]:
@@ -56,19 +71,21 @@ def get_registration_profile(profile: str = DEFAULT_REGISTRATION_PROFILE) -> Dic
 
 
 def resolve_registration_profile(
-    profile: str = DEFAULT_REGISTRATION_PROFILE,
+    profile: Optional[str] = None,
     *,
     is_synthetic: bool,
 ) -> Dict[str, Any]:
-    """Validate and resolve a named registration profile, refusing 'fast' outside synthetic runs."""
-    schedule = get_registration_profile(profile)
-    if profile != DEFAULT_REGISTRATION_PROFILE and not is_synthetic:
+    """Validate and resolve a named registration profile, defaulting non-synthetic runs to 'converged' and refusing 'fast' outside synthetic runs."""
+    default_profile = get_default_registration_profile(is_synthetic=is_synthetic)
+    resolved_profile = default_profile if profile is None else profile
+    schedule = get_registration_profile(resolved_profile)
+    if resolved_profile == "fast" and not is_synthetic:
         raise ValueError(
-            f"SAFETY VIOLATION: Registration profile '{profile}' is permitted only on strictly synthetic runs "
-            f"and is refused for real-data or non-synthetic execution. Use '{DEFAULT_REGISTRATION_PROFILE}'."
+            f"SAFETY VIOLATION: Registration profile '{resolved_profile}' is permitted only on strictly synthetic runs "
+            f"and is refused for real-data or non-synthetic execution. Use '{default_profile}'."
         )
     return {
-        "profile": profile,
+        "profile": resolved_profile,
         **schedule,
     }
 
@@ -259,8 +276,15 @@ def _build_syn_diagnostics_callback(syn_levels: List[Dict[str, Any]]):
         opt_tol = float(getattr(sdr_obj, "opt_tol", 1e-5))
         energies = [float(val) for val in getattr(sdr_obj, "energy_list", [])]
 
-        if len(energies) >= energy_window:
-            raw_der = float(sdr_obj._get_energy_derivative())
+        if len(energies) > energy_window:
+            # _iterate() computes _get_energy_derivative() BEFORE appending the current
+            # iteration's energy, so the loop exit condition tested energies[-W-1 : -1].
+            y = energies[-(energy_window + 1) : -1]
+            ss = sum(y)
+            if ss != 0:
+                ss = -ss if ss > 0 else ss
+                y = [v / ss for v in y]
+            raw_der = float(sdr_obj._approximate_derivative_direct(range(energy_window), y))
             if np.isnan(raw_der):
                 last_der = None
                 stop_reason = f"STOP_NAN_ENERGY_DERIVATIVE (opt_tol={opt_tol:.1e} < nan is False)"
@@ -272,9 +296,9 @@ def _build_syn_diagnostics_callback(syn_levels: List[Dict[str, Any]]):
                 )
             else:
                 last_der = round(raw_der, 10)
-                if executed_iterations < requested_iterations and raw_der <= opt_tol:
+                if executed_iterations < requested_iterations:
                     stop_reason = f"CONVERGED_OPT_TOL (derivative={raw_der:.6e} <= opt_tol={opt_tol:.1e})"
-                elif executed_iterations >= requested_iterations and raw_der <= opt_tol:
+                elif raw_der <= opt_tol:
                     stop_reason = (
                         f"MAX_ITERATIONS_REACHED_AND_OPT_TOL_MET "
                         f"(niter={executed_iterations} == max_iter={requested_iterations}, "
@@ -289,7 +313,7 @@ def _build_syn_diagnostics_callback(syn_levels: List[Dict[str, Any]]):
             last_der = None
             stop_reason = (
                 f"MAX_ITERATIONS_REACHED (niter={executed_iterations} == max_iter={requested_iterations}; "
-                f"iterations < energy_window={energy_window})"
+                f"iterations <= energy_window={energy_window})"
             )
 
         syn_levels.append(
