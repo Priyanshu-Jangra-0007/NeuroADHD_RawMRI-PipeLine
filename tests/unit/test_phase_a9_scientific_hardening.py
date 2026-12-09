@@ -20,6 +20,7 @@ from pathlib import Path
 import nibabel as nib
 import numpy as np
 import pandas as pd
+import pytest
 from scipy.ndimage import affine_transform
 
 from src.features.connectivity import (
@@ -51,17 +52,24 @@ class TestPhaseA9MotionValidation(unittest.TestCase):
     """Rigorous mathematical validation of motion parameter estimation and FD calculation."""
 
     def setUp(self):
-        # Create a synthetic 3D sphere phantom with intensity gradient
+        # Asymmetric off-centre ellipsoid plus offset smaller blob so 3D rotation is observable
         self.shape = (24, 24, 18)
         self.affine = np.diag([3.0, 3.0, 3.0, 1.0])
-        self.vol0 = np.zeros(self.shape, dtype=np.float32)
+        gx, gy, gz = np.indices(self.shape, dtype=np.float64)
+        self.vol0 = (
+            100.0 * np.exp(-(((gx - 11.5) / 4.0) ** 2 + ((gy - 12.0) / 5.5) ** 2 + ((gz - 8.5) / 3.2) ** 2))
+            + 40.0 * np.exp(-(((gx - 14.0) / 2.5) ** 2 + ((gy - 9.5) / 2.2) ** 2 + ((gz - 10.5) / 2.0) ** 2))
+        ).astype(np.float32)
+
+        # Preserve original radially symmetric sphere fixture for the documented xfail test
+        self.sphere_vol0 = np.zeros(self.shape, dtype=np.float32)
         cx, cy, cz = 12, 12, 9
         for x in range(self.shape[0]):
             for y in range(self.shape[1]):
                 for z in range(self.shape[2]):
                     d = np.sqrt((x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2)
                     if d < 7.0:
-                        self.vol0[x, y, z] = 100.0 - (d * 7.0)
+                        self.sphere_vol0[x, y, z] = 100.0 - (d * 7.0)
 
     def test_motion_zero_displacement_recovery(self):
         """Zero motion across volumes yields estimated parameters near zero."""
@@ -107,6 +115,19 @@ class TestPhaseA9MotionValidation(unittest.TestCase):
         self.assertEqual(fd[0], 0.0)
         # Volumes with shift have non-zero FD >= 1.5 mm
         self.assertGreater(fd[1], 1.4)
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason="Rotation of a radially symmetric sphere is unobservable under Mutual Information optimization.",
+    )
+    def test_motion_radial_sphere_rotation_unobservable(self):
+        """A radially symmetric sphere phantom cannot constrain 3D rotation around its centre."""
+        T = 5
+        data4d = np.repeat(self.sphere_vol0[..., np.newaxis], T, axis=3)
+        bold_img = nib.Nifti1Image(data4d, self.affine)
+        _, motion_params, _ = realign_4d_bold(bold_img)
+        np.testing.assert_allclose(motion_params[:, :3], 0.0, atol=0.01)
+        np.testing.assert_allclose(motion_params[:, 3:], 0.0, atol=0.15)
 
     def test_compute_framewise_displacement_manual_reference(self):
         """Framewise displacement matches manual Power et al. (2012) formulation."""

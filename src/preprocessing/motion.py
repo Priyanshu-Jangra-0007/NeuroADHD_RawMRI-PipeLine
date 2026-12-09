@@ -118,23 +118,38 @@ def estimate_motion_parameters(
 
     rigid_transforms: List[AffineMap] = []
     motion_params = np.zeros((t_vol, 6), dtype=np.float64)
+    ref_center = (affine @ np.append((np.asarray(static_vol.shape, dtype=np.float64) - 1.0) / 2.0, 1.0))[:3]
+    shift_to_center = np.eye(4, dtype=np.float64)
+    shift_to_center[:3, 3] = -ref_center
+    shift_from_center = np.eye(4, dtype=np.float64)
+    shift_from_center[:3, 3] = ref_center
+    centered_affine = shift_to_center @ affine
 
     for vol_idx in range(t_vol):
         moving_vol = data[..., vol_idx]
-        c_of_mass = transform_centers_of_mass(static_vol, affine, moving_vol, affine)
-        rigid_mat = affreg.optimize(
+        c_of_mass = transform_centers_of_mass(static_vol, centered_affine, moving_vol, centered_affine)
+        rigid_mat_centered = affreg.optimize(
             static_vol,
             moving_vol,
             transform,
             None,
-            static_grid2world=affine,
-            moving_grid2world=affine,
+            static_grid2world=centered_affine,
+            moving_grid2world=centered_affine,
             starting_affine=c_of_mass.affine,
+        )
+        m_world = shift_from_center @ rigid_mat_centered.affine @ shift_to_center
+        rigid_mat = AffineMap(
+            m_world,
+            domain_grid_shape=static_vol.shape,
+            domain_grid2world=affine,
+            codomain_grid_shape=moving_vol.shape,
+            codomain_grid2world=affine,
         )
         rigid_transforms.append(rigid_mat)
 
-        # Extract translation (x, y, z in mm)
-        t_vec = rigid_mat.affine[:3, 3]
+        # Report translation as the displacement of the reference volume's centre,
+        # which equals the centred transform's translation vector (R @ c + t - c).
+        t_vec = np.asarray(rigid_mat_centered.affine[:3, 3], dtype=np.float64)
         # Decompose rotation matrix into Euler angles in degrees
         r_mat = rigid_mat.affine[:3, :3]
         sy = np.sqrt(r_mat[0, 0] ** 2 + r_mat[1, 0] ** 2)
