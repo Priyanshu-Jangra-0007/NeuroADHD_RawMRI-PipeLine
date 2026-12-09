@@ -97,3 +97,20 @@ Synthetic validation confirms that:
 1. 3D rigid motion estimation recovers ground truth translations within **$0.01\text{ mm}$** and rotations within **$0.15^\circ$**.
 2. Framewise displacement and Friston-24 expansions match authoritative published formulas with zero residual discrepancy.
 3. Spatial pullback composition correctly avoids intermediate interpolation blurring, mapping native BOLD directly into the CC200 standard grid.
+
+---
+
+## 5. Addendum (2026-12-09) — Superseded Motion Values & Sphere Phantom Note
+
+> [!NOTE]
+> The motion numbers in Section 2.2 above are preserved unmodified for historical traceability and were superseded by the centred motion-estimation fix in [`src/preprocessing/motion.py`](../src/preprocessing/motion.py) (commit `6b5a978`).
+
+### Origin of the Historical Zero-Motion Numbers (`t = [0.0001, 0.0001, 0.0000] mm`)
+- The earlier zero-motion measurements in Section 2.2 ($t = [0.0001, 0.0001, 0.0000]\text{ mm}$, $\theta = [-0.101, 0.101, -0.001]^\circ$) came from an isotropic **radially symmetric sphere phantom**. Because rotation of a radially symmetric sphere about its centre leaves radial intensity invariant, Mutual Information optimization exhibits spurious `~2–3°` local angular minima when centred (preserved as `xfail(strict=True)` in `test_motion_radial_sphere_rotation_unobservable`).
+- Under the pre-fix implementation, those spurious rotations yielded near-zero translation only because displacement was measured at world corner $(0, 0, 0)$ (`rigid_mat.affine[:3, 3]`) instead of the volume centre $c = [34.5, 34.5, 25.5]\text{ mm}$.
+
+### Updated Validation Results After Centring Optimizer & Volume-Centre Reporting
+With DIPY optimization running in centred coordinates $T(-c) \cdot \text{affine}$, transforms conjugated back via $M = T(c) \cdot M_c \cdot T(-c)$, and the phantom updated to an asymmetric off-centre ellipsoid plus offset blob (`shape=(24, 24, 18)`, `3.0 mm` isotropic; [`tests/unit/test_phase_a9_scientific_hardening.py`](../tests/unit/test_phase_a9_scientific_hardening.py)):
+- **`test_motion_zero_displacement_recovery`:** `max |t| = 0.000157 mm` (tolerance `< 0.01 mm`), `max |θ| = 0.077866°` (tolerance `< 0.15°`), `FD = 0.0 mm` (**`PASSED`**).
+- **`test_motion_known_translation_recovery`:** `rel_disp_x = 1.520190 mm` (`err = 0.020190 mm`), `rel_disp_y = 1.510227 mm` (`err = 0.010227 mm`, within `delta = 0.05 mm`), `FD_1 = 2.7268 mm > 1.4 mm` (**`PASSED`**).
+- **Cross-origin invariance across `(0, 0, 0)`, `(45, 45, 30)`, `(100, 100, 50)` mm** ([`tests/unit/test_motion_parameter_origin.py`](../tests/unit/test_motion_parameter_origin.py)): Cross-origin divergence on the asymmetric `(24, 24, 20)` ellipsoid phantom dropped from `1.192226°` / `0.038497 mm` (`FD spread 1.345088 mm`) before centring to `0.000e+00°` / `0.000e+00 mm` (`0.000e+00 mm` FD spread) after centring (asserted at `1e-6 mm` and `1e-6 deg`).
