@@ -184,40 +184,37 @@ def evaluate_motion_qc(
 
         if duration_below_min and is_synthetic and not motion_reject_reasons:
             short_duration_expected_synthetic = True
-        elif duration_below_min:
-            reject_reasons.append(
-                f"usable duration {usable_duration_s:.2f} s < {cfg.min_usable_duration_s:.2f} s"
-            )
-
-        if reject_reasons:
             verdict = "REJECT"
-            pipeline_status = "REJECTED_MOTION"
-            reason = "REJECT: " + "; ".join(reject_reasons)
-        elif warn_reasons:
-            verdict = "WARN"
-            pipeline_status = "WARN"
-            reason = "WARN: " + "; ".join(warn_reasons)
-            if short_duration_expected_synthetic:
-                reason += (
-                    f" (expected short synthetic duration {usable_duration_s:.2f} s < "
-                    f"{cfg.min_usable_duration_s:.2f} s; 240 s rule applies to real-data mode)"
-                )
-        else:
-            verdict = "PASS"
-            pipeline_status = "PASSED"
+            pipeline_status = "WARN" if warn_reasons else "PASSED"
             reason = (
-                f"PASS: mean FD {mean_fd_mm:.4f} mm <= {cfg.pass_mean_fd_mm:.4f} mm, "
-                f"scrubbed fraction {scrubbed_fraction:.4%} <= {cfg.pass_scrub_fraction:.2%}"
+                f"REJECT: usable duration {usable_duration_s:.2f} s < {cfg.min_usable_duration_s:.2f} s "
+                "(expected short synthetic duration; report verdict remains REJECT with "
+                "real_data_duration_rule_would_reject=true, and only dashboard pipeline_status "
+                f"is softened to {pipeline_status})"
             )
-            if short_duration_expected_synthetic:
-                reason += (
-                    f"; expected short synthetic duration {usable_duration_s:.2f} s < "
-                    f"{cfg.min_usable_duration_s:.2f} s (240 s rule enforced in real-data mode)"
+            if warn_reasons:
+                reason += "; " + "; ".join(warn_reasons)
+        else:
+            if duration_below_min:
+                reject_reasons.append(
+                    f"usable duration {usable_duration_s:.2f} s < {cfg.min_usable_duration_s:.2f} s"
                 )
+
+            if reject_reasons:
+                verdict = "REJECT"
+                pipeline_status = "REJECTED_MOTION"
+                reason = "REJECT: " + "; ".join(reject_reasons)
+            elif warn_reasons:
+                verdict = "WARN"
+                pipeline_status = "WARN"
+                reason = "WARN: " + "; ".join(warn_reasons)
             else:
-                reason += (
-                    f", usable duration {usable_duration_s:.2f} s >= "
-                    f"{cfg.min_usable_duration_s:.2f} s"
+                verdict = "PASS"
+                pipeline_status = "PASSED"
+                reason = (
+                    f"PASS: mean FD {mean_fd_mm:.4f} mm <= {cfg.pass_mean_fd_mm:.4f} mm, "
+                    f"scrubbed fraction {scrubbed_fraction:.4%} <= {cfg.pass_scrub_fraction:.2%}, "
+                    f"usable duration {usable_duration_s:.2f} s >= {cfg.min_usable_duration_s:.2f} s"
                 )
 
     return {
@@ -281,6 +278,14 @@ def format_motion_qc_summary_text(report: Dict[str, Any]) -> str:
             f"min_usable>={thr['min_usable_duration_s']:.1f} s"
         ),
         f"Noise Floor Note : {nf['note']}",
+        *(
+            [
+                "Synthetic Note   : Expected short synthetic duration (< 240 s); report verdict remains REJECT "
+                f"with real_data_duration_rule_would_reject=true, and only dashboard pipeline_status is softened to {report['pipeline_status']}."
+            ]
+            if report.get("short_duration_expected_synthetic")
+            else []
+        ),
         f"Integration Note : {report['step8_todo']}",
     ]
     return "\n".join(lines) + "\n"
