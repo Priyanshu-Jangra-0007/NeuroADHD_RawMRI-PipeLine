@@ -77,6 +77,7 @@ from src.preprocessing.motion import (
     build_friston_24_regressors,
     estimate_motion_parameters,
 )
+from src.intake.metadata import extract_acquisition_metadata
 from src.preprocessing.motion_qc import (
     evaluate_motion_qc,
     write_motion_qc_reports,
@@ -1062,6 +1063,8 @@ def run_poc_v2_pipeline(
 
         # Load NIfTI volumes
         bold_img = nib.load(str(bold_path))
+        with open(bold_json_path, "r", encoding="utf-8") as sidecar_file:
+            acquisition_metadata = extract_acquisition_metadata(json.load(sidecar_file), bold_img)
         t1w_img = nib.load(str(t1w_path))
         atlas_img = nib.load(str(atlas_path))
         mni_img = nib.load(str(template_path))
@@ -1868,6 +1871,7 @@ def run_poc_v2_pipeline(
             "slice_timing_correction": stc_provenance_summary,
             "susceptibility_distortion_correction": sdc_provenance_summary,
             "defacing": defacing_provenance_summary,
+            "acquisition_metadata": acquisition_metadata,
             "motion_qc": {
                 "verdict": motion_qc_report["verdict"],
                 "pipeline_status": motion_qc_report["pipeline_status"],

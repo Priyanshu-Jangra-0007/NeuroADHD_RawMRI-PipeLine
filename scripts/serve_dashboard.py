@@ -1715,6 +1715,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     filename = unquote(self.headers.get("X-Upload-Filename", ""))
                     result = APP.intake.upload_file(session_id, filename, self.rfile, length)
                     return self._send_json(result, status=201)
+                if action == "participant":
+                    length = self._content_length(MAX_REQUEST_BYTES)
+                    if length is None:
+                        return
+                    payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                    result = APP.intake.set_participant_info(session_id, payload)
+                    return self._send_json(result)
                 if action == "validate":
                     result = APP.intake.validate_scan_session(session_id)
                     return self._send_json(result)

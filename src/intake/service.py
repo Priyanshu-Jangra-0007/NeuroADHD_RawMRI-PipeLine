@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, BinaryIO, Callable, Dict, List, Optional, Tuple, Union
 
+from src.intake.metadata import extract_acquisition_metadata, validate_participant_info
 from src.validation.authorization_gate import ResearchAuthorizationGate
 
 SESSION_RE = re.compile(r"^intake_[0-9a-f]{32}$")
@@ -473,6 +474,20 @@ class IntakeService:
         common = Path(os.path.commonpath([str(p.parent) for p in all_dcms]))
         return common, all_dcms
 
+    def set_participant_info(self, session_id: str, payload: Any) -> Dict[str, Any]:
+        """Record optional participant details in the local intake manifest (not a model input)."""
+        session_dir = self._session_dir(session_id)
+        manifest = self._read_manifest(session_dir)
+        if manifest.get("kind") != "scan":
+            raise IntakeError("This session is not a scan-upload session.")
+        try:
+            record = validate_participant_info(payload)
+        except ValueError as exc:
+            raise IntakeError(str(exc)) from exc
+        manifest["participant_info"] = record
+        self._save_manifest(session_dir, manifest)
+        return {"session_id": session_id, "participant_info": record}
+
     def validate_scan_session(self, session_id: str) -> Dict[str, Any]:
         session_dir = self._session_dir(session_id)
         manifest = self._read_manifest(session_dir)
@@ -544,6 +559,8 @@ class IntakeService:
                     metadata = json.loads(sidecar.read_text(encoding="utf-8"))
                 except (OSError, json.JSONDecodeError) as exc:
                     raise IntakeError("BOLD JSON sidecar is invalid.") from exc
+                import nibabel as nib
+                findings["acquisition_metadata"] = extract_acquisition_metadata(metadata, nib.load(str(bold)))
                 tr = metadata.get("RepetitionTime") if isinstance(metadata, dict) else None
                 if isinstance(tr, bool) or not isinstance(tr, (int, float)) or not 0.5 <= float(tr) <= 5.0:
                     raise IntakeError("BOLD JSON must contain RepetitionTime between 0.5 and 5.0 seconds.")
