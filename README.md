@@ -27,7 +27,9 @@ Ingesting raw 4D resting-state fMRI scans in BIDS format, executing standardized
 >
 > The complete 23-stage raw resting-state fMRI preprocessing pipeline, pure-Python Quickshear defacing (`DEC-DEF-03`), metadata-driven slice-timing correction (`DEC-STC-01`), B0 susceptibility distortion correction (`DEC-SDC-02`), institutional governance readiness package (Step 7), formal real-data authorization evidence validator (Step 8), and N=6 synthetic feasibility pilot protocol (Step 9) are fully implemented, verified, and merged on `main`.
 >
-> **Automated Test Suite Status:** All 516 automated unit and integration tests are passing (0 failed, 7 skipped; 83% statement coverage across `src/`).
+> **Automated Test Suite Status:** see the latest CI run on `main` for current test counts and coverage.
+>
+> **Stages and methods:** [PIPELINE_AS_IMPLEMENTED.md](docs/PIPELINE_AS_IMPLEMENTED.md).
 >
 > **Research Safety Gate Posture:** Real-data human participant preprocessing remains fail-closed and strictly disabled (`real_data_authorized = false`, `NOT_AUTHORIZED`, all 23 register items `PENDING`) in `configs/research_authorization_register.json` until genuine institutional ethics committee (IEC) approval and executed DUA records are archived. Real MRI data operations will fail closed until genuine human institutional approvals exist.
 
@@ -279,7 +281,7 @@ Detailed documentation is available in the `docs/` folder:
 - **2026-11-01 (Phase 2 Corrected PoC V2 Implementation & Synthetic Validation)**:
   - Implemented spatial coregistration and MNI SyN normalization in `src/preprocessing/registration.py`.
   - Implemented single-step pullback resampling to eliminate multi-stage interpolation blurring.
-  - Implemented anatomical brain extraction, 3D Legendre polynomial bias-field correction, and tissue segmentation (CSF/GM/WM) in `src/preprocessing/segmentation.py`.
+  - Implemented anatomical brain extraction, 3D polynomial bias-field correction, and tissue segmentation (CSF/GM/WM) in `src/preprocessing/segmentation.py`.
   - Enforced strict historical 0.96 tissue probability thresholding and 1-voxel 3D morphological erosion.
   - Updated nuisance model in `src/preprocessing/nuisance.py` with 5 aCompCor components extracted strictly from eroded anatomical tissue masks (31 confound columns total, GSR OFF, mean tissue signals OFF).
   - Implemented orthogonal slice contour inspection figure generator in `src/preprocessing/qc.py`.
