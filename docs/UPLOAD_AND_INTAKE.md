@@ -126,3 +126,18 @@ Open **http://127.0.0.1:8765** in your browser.
 - Pipeline runs record the same acquisition block in `provenance.json`.
 - Age, sex, site and scanner are optional (`POST /api/intake/sessions/{id}/participant`). They are stored only in the session's `intake_manifest.json` under the external data root and are **not** model inputs. Head motion is never accepted from the user.
 - Participant details do not yet appear in pipeline reports, because uploads are not connected to the pipeline (Step 7).
+
+---
+
+## Gated upload-to-pipeline path (Step 7)
+
+`POST /api/intake/sessions/{id}/run` re-validates the upload, then requires **both**:
+
+1. register approval for `preprocessing` of the dataset named by the BOLD file's `sub-` identifier, and
+2. an executor. The default executor refuses, so real scans are not processed even with an approved register.
+
+Outcomes: `NOT_VALIDATED`, `BLOCKED_AUTHORIZATION`, `BLOCKED_EXECUTION_DISABLED`, `COMPLETED`, `FAILED`. Each request is logged in `intake_manifest.json`. A completed run writes `upload_run_report.json` in the session folder with participant details, acquisition metadata, motion QC and any prediction.
+
+Enabling real execution is a separate, reviewed change that also needs the Step 4 template and mask. DICOM sessions are not yet connected: this path uses NIfTI files staged in the upload session.
+
+This supersedes the Step 6 note that participant details do not reach pipeline reports, for completed upload runs only.

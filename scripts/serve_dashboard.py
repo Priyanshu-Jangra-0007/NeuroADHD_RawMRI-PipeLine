@@ -27,6 +27,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from src.intake.run_gate import request_upload_run
 from src.intake.service import IntakeError, IntakeService, get_data_root
 from src.preprocessing.registration import (
     DEFAULT_REGISTRATION_PROFILE,
@@ -1722,6 +1723,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     payload = json.loads(self.rfile.read(length).decode("utf-8"))
                     result = APP.intake.set_participant_info(session_id, payload)
                     return self._send_json(result)
+                if action == "run":
+                    return self._send_json(request_upload_run(APP.intake, session_id))
                 if action == "validate":
                     result = APP.intake.validate_scan_session(session_id)
                     return self._send_json(result)
