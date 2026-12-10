@@ -6,8 +6,9 @@ without modifying the motion optimizer or duplicating FD math.
 All default thresholds are PROVISIONAL (conventional literature values, not
 validated on NeuroADHD real data).
 
-TODO(Step 8): Motion QC verdicts and scrubbed frame indices are produced for
-reporting only in this module and are not yet wired into nuisance censoring or
+Model inference is gated on this module's result in ``src.integration.qc_gate``.
+
+TODO(Step 8): Scrubbed frame indices are not yet wired into nuisance censoring or
 model feature extraction.
 """
 from __future__ import annotations
@@ -28,8 +29,8 @@ MEASURED_IDENTICAL_VOLUME_TRANS_MM = 0.0454
 MEASURED_IDENTICAL_VOLUME_ROT_DEG = 0.2896
 MEASURED_IDENTICAL_VOLUME_FD_MM = 0.0
 STEP8_TODO_NOTE = (
-    "TODO(Step 8): Motion QC verdict and scrubbed frame masks are produced for "
-    "reporting only and are NOT yet wired into model feature extraction."
+    "TODO(Step 8): Motion QC gates model inference, but scrubbed frame masks are "
+    "NOT yet wired into model feature extraction."
 )
 
 

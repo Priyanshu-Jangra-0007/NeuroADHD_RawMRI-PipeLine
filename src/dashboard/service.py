@@ -267,7 +267,16 @@ class DashboardDataService:
             )
             model_prediction = {
                 key: model_prediction.get(key)
-                for key in ("class_label", "adhd_probability", "control_probability", "evaluation_mode", "diagnostic_disclaimer")
+                for key in (
+                    "status",
+                    "class_label",
+                    "adhd_probability",
+                    "control_probability",
+                    "evaluation_mode",
+                    "diagnostic_disclaimer",
+                    "block_reason",
+                    "motion_qc",
+                )
             }
 
         motion = fd
