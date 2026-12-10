@@ -292,11 +292,39 @@ function renderRuns() {
   });
 }
 
+function motionQcSummary(qc) {
+  if (!qc || typeof qc !== "object") return "Motion QC: not recorded for this prediction.";
+  const meanFd = Number.isFinite(qc.mean_fd_mm) ? `${qc.mean_fd_mm.toFixed(3)} mm` : "n/a";
+  const parts = [
+    `Motion QC verdict: ${qc.verdict || "n/a"}`,
+    `status: ${qc.pipeline_status || "n/a"}`,
+    `mean FD: ${meanFd}`,
+    `scrubbed frames: ${qc.scrubbed_frames ?? "n/a"} / ${qc.total_frames ?? "n/a"}`
+  ];
+  if (qc.short_duration_expected_synthetic) {
+    parts.push("short synthetic run: real data of this duration would be rejected");
+  }
+  if (qc.provisional_notice) parts.push(qc.provisional_notice);
+  return parts.join(" · ");
+}
+
 function renderModel(prediction) {
   const statusEl = $("modelPredictionStatus");
   const adhdEl = $("probAdhd");
   const ctrlEl = $("probCtrl");
   const detailEl = $("modelOutput");
+
+  if (prediction && prediction.status === "BLOCKED_MOTION_QC") {
+    if (statusEl) statusEl.textContent = "Prediction blocked by motion QC";
+    if (adhdEl) adhdEl.textContent = "Blocked";
+    if (ctrlEl) ctrlEl.textContent = "Blocked";
+    if (detailEl) {
+      detailEl.innerHTML = `
+        <div class="model-synthetic-notice">${escapeHtml(prediction.block_reason || "Motion QC did not allow inference.")}</div>
+        <div class="model-disclaimer">${escapeHtml(motionQcSummary(prediction.motion_qc))}</div>`;
+    }
+    return;
+  }
 
   const hasValidProbs =
     prediction &&
@@ -332,6 +360,7 @@ function renderModel(prediction) {
   if (detailEl) {
     detailEl.innerHTML = `
       <div class="model-synthetic-notice">Computed from synthetic cohort data only. Not a prediction about any real participant.</div>
+      <div class="model-disclaimer">${escapeHtml(motionQcSummary(prediction.motion_qc))}</div>
       <div class="model-disclaimer">
         Mode: ${escapeHtml(prediction.evaluation_mode || "SYNTHETIC_DEMONSTRATION_ONLY")} ·
         ${escapeHtml(prediction.diagnostic_disclaimer || "Not approved or validated for clinical diagnostic use.")}

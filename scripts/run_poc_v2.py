@@ -1102,7 +1102,8 @@ def run_poc_v2_pipeline(
             f"  -> Motion QC Verdict: {motion_qc_report['verdict']} "
             f"[{motion_qc_report['pipeline_status']}] ({motion_qc_report['provisional_notice']})"
         )
-        # TODO(Step 8): Wire motion_qc_report['verdict'] and scrubbed_frame_indices into model feature extraction.
+        # Model inference is gated on this report (src/integration/qc_gate.py).
+        # TODO(Step 8): Wire scrubbed_frame_indices into model feature extraction.
 
         # -------------------------------------------------------------
         # Stage 3: Metadata-Driven Slice-Timing Correction (DEC-STC-01)
@@ -1647,13 +1648,16 @@ def run_poc_v2_pipeline(
         # Downstream ML Model Inference (optional by default, mandatory when require_model_inference=True)
         if frozen_pipe is not None and frozen_clf is not None:
             print("\n[Downstream ML Integration] Executing zero-refit frozen model inference...")
-            from src.integration.model_verifier import run_frozen_inference
-            pred_res = run_frozen_inference(z_vector, frozen_pipe, frozen_clf)
+            from src.integration.qc_gate import BLOCKED_STATUS, run_qc_gated_inference
+            pred_res = run_qc_gated_inference(motion_qc_report, z_vector, frozen_pipe, frozen_clf)
             pred_json_path = sub_out_dir / "model_prediction.json"
             with open(pred_json_path, "w", encoding="utf-8") as f:
                 json.dump(pred_res, f, indent=2)
             model_prediction_path = pred_json_path
-            print(f"  -> Frozen Model Prediction: {pred_res['class_label']} (ADHD: {pred_res['adhd_probability']:.4f}, Control: {pred_res['control_probability']:.4f})")
+            if pred_res["status"] == BLOCKED_STATUS:
+                print(f"  -> Prediction BLOCKED by motion QC: {pred_res['block_reason']}")
+            else:
+                print(f"  -> Frozen Model Prediction: {pred_res['class_label']} (ADHD: {pred_res['adhd_probability']:.4f}, Control: {pred_res['control_probability']:.4f})")
 
         # 3. Motion & Confound Reports
         motion_cols = ["trans_x_mm", "trans_y_mm", "trans_z_mm", "rot_x_deg", "rot_y_deg", "rot_z_deg"]

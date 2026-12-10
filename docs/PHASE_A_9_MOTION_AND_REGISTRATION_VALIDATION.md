@@ -142,3 +142,13 @@ With DIPY optimization running in centred coordinates $T(-c) \cdot \text{affine}
   - In a deterministic identical-copy test (`T=6` identical copies of an asymmetric synthetic 3D phantom, `32 x 36 x 28`, `3.0 mm` isotropic), DIPY's rigid optimizer measured per-volume offsets up to `0.2896 deg` and `0.045 mm` (`0.0454 mm`), with identical-volume `FD = 0.0 mm` because frame-to-frame differences cancel.
   - Because this was a deterministic identical-copy test on a synthetic phantom, the noise floor under real scanner noise is **unknown**.
 - **Step 8 Integration Note (`TODO(Step 8)`):** Step 3 produces `motion_qc_report.json` and `motion_qc_summary.txt` and records `motion_qc` in `provenance.json` for reporting and dashboard visibility only; wiring verdicts/scrubbing into nuisance censoring and model feature extraction is deferred to Step 8.
+
+---
+
+## 8. Addendum (2026-12-10) — Motion QC Gate on Model Inference (Step 8, gating only)
+
+- Inference runs only when `pipeline_status` is `PASSED` or `WARN` ([`src/integration/qc_gate.py`](../src/integration/qc_gate.py)). `REJECTED_MOTION`, `INCOMPLETE`, or a missing/unrecognised status writes `model_prediction.json` with `status="BLOCKED_MOTION_QC"`, a `block_reason`, and no class or probability. The model is not called, and the pipeline run itself still completes.
+- Every `model_prediction.json` carries a `motion_qc` object (verdict, status, FD, scrubbed frames, provisional notice).
+- A `verdict="REJECT"` run proceeds only when it is a verified synthetic run whose sole rejection is short duration. The prediction keeps the `REJECT` verdict.
+- Scrubbed frames are **not** censored from the features. This supersedes the "reporting and dashboard visibility only" note in Section 7 for model inference only.
+
