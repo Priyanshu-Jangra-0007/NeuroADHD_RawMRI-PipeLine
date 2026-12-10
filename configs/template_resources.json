@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0",
+  "choice": {
+    "template_id": "MNI152NLin6Asym",
+    "description": "FSL MNI152 non-linear 6th generation asymmetric template, 2 mm",
+    "status": "APPROVED_PROVISIONAL",
+    "approved_by": "project owner",
+    "approved_on": "2026-12-10",
+    "supervisor_approval_recorded": false,
+    "may_be_changed_if": "registration or later validation does not work well with this template",
+    "parity_with_historical_run": "UNCONFIRMED",
+    "used_by_pipeline_by_default": false,
+    "licence_note": "template_description.json says 'See LICENSE file', but none was found in the source repository. The FSL licence is free for non-commercial use only. Confirm before use."
+  },
+  "source": {
+    "repository": "https://github.com/templateflow/tpl-MNI152NLin6Asym",
+    "commit": "8d4d82eaafbc19d9858285e203c2d090e965050e"
+  },
+  "expected_grid": {"shape": [91, 109, 91], "voxel_size_mm": [2.0, 2.0, 2.0]},
+  "files": [
+    {
+      "role": "anatomical_brain_template",
+      "filename": "tpl-MNI152NLin6Asym_res-02_desc-brain_T1w.nii.gz",
+      "size_bytes": 428989,
+      "md5": "6071a87fd702e99ffc0347b0b1a1f796"
+    },
+    {
+      "role": "anatomical_head_template",
+      "filename": "tpl-MNI152NLin6Asym_res-02_T1w.nii.gz",
+      "size_bytes": 1412252,
+      "md5": "b28139dd120e83da003d717b5ef51f42"
+    },
+    {
+      "role": "brain_mask",
+      "filename": "tpl-MNI152NLin6Asym_res-02_desc-brain_mask.nii.gz",
+      "size_bytes": 28557,
+      "md5": "0bb024a75b8529860417c57ea806a0e2"
+    }
+  ],
+  "functional_grid": {
+    "atlas_path": "data/atlases/cc200_roi_atlas.nii.gz",
+    "atlas_sha256": "9467afce23ad7197fbbc8c96aadc8c0c2e36d4938445e3c1570a5deac489c650",
+    "voxel_size_mm": [3.0, 3.0, 3.0]
+  }
+}
