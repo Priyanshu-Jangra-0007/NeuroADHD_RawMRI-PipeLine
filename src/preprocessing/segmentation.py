@@ -3,8 +3,9 @@
 Follows the approved NeuroADHD_RawMRI PoC V2 specification (docs/CORRECTED_POC_V2_DESIGN.md).
 Implements:
 - Skull stripping via DIPY median_otsu
-- 3D Legendre polynomial bias-field correction
-- Tissue classification into CSF, GM, and WM probability maps via multi-class GMM with spatial priors or HMRF
+- 3D polynomial bias-field correction (per-axis powers in log space; not Legendre or N4)
+- Tissue classification into CSF, GM, and WM probability maps via multi-class GMM (default) or HMRF.
+  The default GMM smoothing width (beta=0.1 voxel) has no effect, so it applies no spatial prior.
 - Strict historical C-PAC 0.3.9.1 thresholding: P(WM) >= 0.96, P(CSF) >= 0.96
 - 1-voxel 3D morphological erosion for anatomical CompCor physiological nuisance regression
 """
@@ -175,7 +176,7 @@ def segment_t1w_tissue(
     """Segment brain-extracted, bias-corrected T1w structural image into CSF, GM, and WM.
 
     Supports:
-    - 'gmm' (default): Multi-class Gaussian Mixture Model with covariance regularization and spatial smoothing.
+    - 'gmm' (default): Multi-class Gaussian Mixture Model with covariance regularization (no effective spatial smoothing).
       Robust, guaranteed positive definite covariance, no division-by-zero singularities.
     - 'hmrf': DIPY TissueClassifierHMRF (ICM with Markov random field).
 

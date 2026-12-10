@@ -1,3 +1,5 @@
+> **Correction note (2026-12-10):** some stage counts, method names or model details below are out of date. The current pipeline has 23 stages, uses polynomial (not N4) bias correction and a Gaussian mixture segmentation without an effective MRF prior, and the verifier expects a 50-tree classifier. See [PIPELINE_AS_IMPLEMENTED.md](PIPELINE_AS_IMPLEMENTED.md).
+
 # PHASE A.4: PRE-PILOT READINESS GATE REPORT
 
 **Document Version:** 1.0.0  
