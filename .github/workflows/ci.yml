@@ -39,8 +39,12 @@ jobs:
         ./scripts/verify_container_memory.sh
 
     - name: Run Core Library Unit & Integration Tests (src coverage)
+      env:
+        # One numeric thread per worker, so parallel workers do not compete for cores
+        OMP_NUM_THREADS: "1"
+        OPENBLAS_NUM_THREADS: "1"
       run: |
-        pytest tests/ --cov=src --cov-report=term-missing --cov-report=xml:coverage-src.xml --junitxml=report-tests.xml -rs
+        pytest tests/ -n auto --dist loadfile --durations=10 --cov=src --cov-report=term-missing --cov-report=xml:coverage-src.xml --junitxml=report-tests.xml -rs
 
     - name: Run Synthetic End-to-End Runner Tests (scripts coverage)
       run: |
