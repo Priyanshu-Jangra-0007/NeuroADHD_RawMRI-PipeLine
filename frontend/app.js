@@ -1199,10 +1199,36 @@ async function refreshPipelineVerification() {
   }
 }
 
+function metadataSummary(metadata) {
+  if (!metadata || typeof metadata !== "object") return "";
+  const list = (items) => (Array.isArray(items) && items.length ? items.join(", ") : "none");
+  const parts = [
+    `Missing acquisition fields: ${list(metadata.missing)}`,
+    `Invalid: ${list(metadata.invalid)}`
+  ];
+  if (metadata.required_missing_or_invalid?.length) {
+    parts.push(`Processing cannot continue without: ${list(metadata.required_missing_or_invalid)}`);
+  }
+  return parts.join(" · ");
+}
+
+function readParticipantInfo() {
+  const info = {};
+  const text = (id) => String($(id)?.value ?? "").trim();
+  if (text("participantAge")) info.age_years = Number(text("participantAge"));
+  if (text("participantSex")) info.sex = text("participantSex");
+  if (text("participantSite")) info.site = text("participantSite");
+  if (text("participantScanner")) info.scanner = text("participantScanner");
+  return info;
+}
+
 function renderIntakeResult(sessionId, result) {
   $("intakeResult")?.classList.remove("hidden");
   if ($("intakeResultTitle")) {
     $("intakeResultTitle").textContent = `${result.kind === "report" ? "Report extraction" : "MRI scan validation"} · ${result.status || result.validation?.status || result.report_extraction?.status || "COMPLETE"}`;
+  }
+  if ($("intakeMetadataSummary")) {
+    $("intakeMetadataSummary").textContent = metadataSummary(result.validation?.acquisition_metadata);
   }
   if ($("intakeResultText")) {
     $("intakeResultText").textContent = JSON.stringify({ session_id: sessionId, ...result }, null, 2);
@@ -1408,6 +1434,14 @@ async function uploadIntake(kind, files, button) {
       body: JSON.stringify({ kind }),
     });
     sessionId = created.session_id;
+    const participant = kind === "scan" ? readParticipantInfo() : {};
+    if (Object.keys(participant).length) {
+      await api(`/api/intake/sessions/${encodeURIComponent(sessionId)}/participant`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(participant),
+      });
+    }
     let hasDicom = false;
     for (let index = 0; index < files.length; index++) {
       const file = files[index];
@@ -1610,6 +1644,8 @@ if (typeof module !== "undefined" && module.exports) {
     setOfflineState,
     setOnlineState,
     renderModel,
+    metadataSummary,
+    readParticipantInfo,
     clearSubjectView,
     clearConnectomeAndTimeseries,
     handleHeatmapHover,

@@ -116,3 +116,13 @@ Open **http://127.0.0.1:8765** in your browser.
 * **DICOM-to-BIDS is ingestion only:** Even when a dataset is authorized for `dicom_conversion`, conversion does not authorize real-participant preprocessing or model inference.
 * **Research Gate Enforcement:** `processing_enabled` and `real_data_authorized` remain `false` across all intake and converted sessions until Phase 2 research authorization is complete.
 * **Synthetic Cohort Runs:** Pipeline runs launched from the dashboard continue to execute against deterministic synthetic phantoms only.
+
+---
+
+## Acquisition metadata and participant record (Step 6)
+
+- Scan validation reports each expected BIDS field as `PRESENT`, `MISSING` or `INVALID`, with the effect of a missing value (`validation.acquisition_metadata`). Voxel size and orientation come from the NIfTI header. Nothing is filled in.
+- `RepetitionTime` is required. Without it, validation stops. There is no prompt to type it in; correct the sidecar and upload again.
+- Pipeline runs record the same acquisition block in `provenance.json`.
+- Age, sex, site and scanner are optional (`POST /api/intake/sessions/{id}/participant`). They are stored only in the session's `intake_manifest.json` under the external data root and are **not** model inputs. Head motion is never accepted from the user.
+- Participant details do not yet appear in pipeline reports, because uploads are not connected to the pipeline (Step 7).

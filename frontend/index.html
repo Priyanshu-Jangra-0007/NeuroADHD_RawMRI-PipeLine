@@ -861,6 +861,28 @@
           <strong>Intake and validation only.</strong> Real-participant preprocessing and DICOM conversion to BIDS remain locked unless institutional research authorization is explicitly approved. Uploaded files stay in the local workspace.
         </div>
 
+        <fieldset class="participant-fields">
+          <legend>Participant details (optional, record only, not used by the model)</legend>
+          <label for="participantAge">Age (years)
+            <input id="participantAge" type="number" min="1" max="119" step="0.1">
+          </label>
+          <label for="participantSex">Sex
+            <select id="participantSex">
+              <option value="">Not provided</option>
+              <option value="female">Female</option>
+              <option value="male">Male</option>
+              <option value="other">Other</option>
+              <option value="unknown">Unknown</option>
+            </select>
+          </label>
+          <label for="participantSite">Site
+            <input id="participantSite" type="text" maxlength="100">
+          </label>
+          <label for="participantScanner">Scanner
+            <input id="participantScanner" type="text" maxlength="100">
+          </label>
+        </fieldset>
+
         <div class="intake-grid">
           <article class="intake-option intake-featured">
             <div class="intake-option-icon">▣</div>
@@ -964,6 +986,7 @@
             <strong id="intakeResultTitle">Intake result</strong>
             <button class="ghost-button" id="closeIntakeResult" type="button">Close</button>
           </div>
+          <p class="intake-metadata-summary" id="intakeMetadataSummary"></p>
           <pre id="intakeResultText"></pre>
           <div id="intakeArtifactLinks" class="intake-artifacts"></div>
         </div>
