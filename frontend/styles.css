@@ -1412,6 +1412,9 @@ body{min-width:320px;overflow-x:hidden;background:var(--bg);background-image:rad
 .participant-fields input, .participant-fields select { padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); color: var(--text-soft); font: inherit; }
 .intake-metadata-summary { margin: 8px 0 0; font-size: 12px; color: var(--text-soft); }
 .intake-metadata-summary:empty { display: none; }
+.upload-run { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.upload-run.hidden { display: none; }
+.upload-run p { margin: 0; flex: 1 1 260px; font-size: 12px; color: var(--text-soft); }
 
 .intake-grid {
   display: grid;

@@ -1222,11 +1222,43 @@ function readParticipantInfo() {
   return info;
 }
 
+function describeUploadRun(result) {
+  const labels = {
+    NOT_VALIDATED: "Not run: upload did not pass validation",
+    BLOCKED_AUTHORIZATION: "Blocked: research authorization not granted",
+    BLOCKED_EXECUTION_DISABLED: "Blocked: real-scan processing is disabled",
+    COMPLETED: "Run completed",
+    FAILED: "Run failed"
+  };
+  return `${labels[result?.status] || "Not run"}. ${result?.reason || ""}`.trim();
+}
+
+async function runUpload() {
+  const sessionId = state.uploadRunSessionId;
+  const status = $("uploadRunStatus");
+  const button = $("runUploadButton");
+  if (!sessionId) return;
+  if (button) button.disabled = true;
+  if (status) status.textContent = "Checking authorization…";
+  try {
+    const result = await api(`/api/intake/sessions/${encodeURIComponent(sessionId)}/run`, { method: "POST" });
+    if (status) status.textContent = describeUploadRun(result);
+  } catch (error) {
+    if (status) status.textContent = `Not run. ${error.message}`;
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
 function renderIntakeResult(sessionId, result) {
   $("intakeResult")?.classList.remove("hidden");
   if ($("intakeResultTitle")) {
     $("intakeResultTitle").textContent = `${result.kind === "report" ? "Report extraction" : "MRI scan validation"} · ${result.status || result.validation?.status || result.report_extraction?.status || "COMPLETE"}`;
   }
+  const canRequestRun = result.validation?.status === "VALIDATED_WAITING_FOR_RESEARCH_AUTHORIZATION";
+  state.uploadRunSessionId = canRequestRun ? sessionId : null;
+  $("uploadRunBox")?.classList.toggle("hidden", !canRequestRun);
+  if ($("uploadRunStatus")) $("uploadRunStatus").textContent = "";
   if ($("intakeMetadataSummary")) {
     $("intakeMetadataSummary").textContent = metadataSummary(result.validation?.acquisition_metadata);
   }
@@ -1564,6 +1596,7 @@ function bindEvents() {
   $("inspectDicomAgainButton")?.addEventListener("click", () => {
     if (state.currentDicomSessionId) inspectDicom(state.currentDicomSessionId);
   });
+  $("runUploadButton")?.addEventListener("click", runUpload);
   $("closeIntakeResult")?.addEventListener("click", () => $("intakeResult")?.classList.add("hidden"));
   $("refreshRuns")?.addEventListener("click", refreshRuns);
   $("subjectSelect")?.addEventListener("change", (event) => loadSubject(event.target.value));
@@ -1646,6 +1679,7 @@ if (typeof module !== "undefined" && module.exports) {
     renderModel,
     metadataSummary,
     readParticipantInfo,
+    describeUploadRun,
     clearSubjectView,
     clearConnectomeAndTimeseries,
     handleHeatmapHover,
