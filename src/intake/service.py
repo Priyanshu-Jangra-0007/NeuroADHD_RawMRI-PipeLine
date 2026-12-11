@@ -1251,56 +1251,13 @@ class IntakeService:
 
                 converted_files.append({"type": "BOLD_NIFTI", "path": str(target_bold.relative_to(self.bids_dir))})
                 converted_files.append({"type": "BOLD_JSON", "path": str(target_json.relative_to(self.bids_dir))})
-                try:
-                    proc = subprocess.run(cmd_bold, capture_output=True, text=True, timeout=120, check=False)
-                except subprocess.TimeoutExpired as exc:
-                    raise IntakeError(f"dcm2niix conversion timed out for BOLD series {b_series_id}.") from exc
-
-                nii_candidates = list(tmp_bold.glob("*.nii.gz"))
-                if not nii_candidates:
-                    for uncompressed in tmp_bold.glob("*.nii"):
-                        gz_path = uncompressed.with_suffix(".nii.gz")
-                        with uncompressed.open("rb") as f_in, gzip.open(gz_path, "wb") as f_out:
-                            shutil.copyfileobj(f_in, f_out)
-                        nii_candidates.append(gz_path)
-
-                if not nii_candidates:
-                    raise IntakeError(f"dcm2niix failed to produce BOLD NIfTI for series {b_series_id}. (Return code: {proc.returncode})")
-
-                json_candidates = list(tmp_bold.glob("*.json"))
-                if not json_candidates:
-                    raise IntakeError(f"dcm2niix failed to produce BOLD JSON sidecar for series {b_series_id}.")
-
-                sidecar_data = json.loads(json_candidates[0].read_text(encoding="utf-8"))
-                tr = sidecar_data.get("RepetitionTime")
-                if tr is None:
-                    raise IntakeError(f"BOLD JSON sidecar for series {b_series_id} is missing required 'RepetitionTime'.")
-                try:
-                    tr_val = float(tr)
-                    if not (0.5 <= tr_val <= 5.0):
-                        raise IntakeError(f"RepetitionTime {tr_val}s is outside valid range [0.5, 5.0]s.")
-                except (ValueError, TypeError) as exc:
-                    raise IntakeError(f"Invalid RepetitionTime in BOLD JSON: {tr}") from exc
-
-                if not sidecar_data.get("TaskName"):
-                    sidecar_data["TaskName"] = task_name
-
-                # Do NOT fabricate missing SliceTiming or PhaseEncodingDirection
-
-                target_bold = func_dir / f"{prefix_bold}.nii.gz"
-                target_json = func_dir / f"{prefix_bold}.json"
-
-                shutil.copy2(nii_candidates[0], target_bold)
-                os.chmod(target_bold, 0o600)
-
-                _atomic_json(target_json, sidecar_data)
-                os.chmod(target_json, 0o600)
-
-                converted_files.append({"type": "BOLD_NIFTI", "path": str(target_bold.relative_to(self.bids_dir))})
-                converted_files.append({"type": "BOLD_JSON", "path": str(target_json.relative_to(self.bids_dir))})
 
         if target_bold is None or target_json is None:
             raise IntakeError("No BOLD files were successfully converted.")
+
+        # Hashes let the run gate detect files changed or overwritten after conversion.
+        for item in converted_files:
+            item["sha256"] = _sha256(self.bids_dir / item["path"])
 
         val_result = self._validate_bids_output(target_t1w, target_bold, target_json)
 
@@ -1343,6 +1300,48 @@ class IntakeService:
         manifest["status"] = val_result["status"]
         self._save_manifest(session_dir, manifest)
         return conversion_summary
+
+    def converted_scan_findings(self, session_id: str) -> Optional[Dict[str, Any]]:
+        """Re-check the BIDS files made from a DICOM session.
+
+        Returns None when the session has no successful DICOM conversion.
+        """
+        session_dir = self._session_dir(session_id)
+        manifest = self._read_manifest(session_dir)
+        conversion = manifest.get("dicom_conversion")
+        if not isinstance(conversion, dict) or conversion.get("status") != "CONVERSION_SUCCESSFUL":
+            return None
+        self._verify_staged_files(session_dir, manifest)
+
+        def failed(message: str) -> Dict[str, Any]:
+            return {"status": "VALIDATION_FAILED", "errors": [message]}
+
+        paths: Dict[str, List[Path]] = {}
+        bids_root = self.bids_dir.resolve()
+        for item in conversion.get("converted_files") or []:
+            path = self.bids_dir / str(item.get("path", ""))
+            if path.is_symlink() or bids_root not in path.resolve().parents or not path.is_file():
+                return failed("A converted file is missing or outside the BIDS folder. Convert the series again.")
+            if not item.get("sha256") or _sha256(path) != item["sha256"]:
+                return failed("A converted file changed after conversion. Convert the series again.")
+            paths.setdefault(str(item.get("type")), []).append(path)
+
+        if any(len(paths.get(kind, [])) != 1 for kind in ("T1w_NIFTI", "BOLD_NIFTI", "BOLD_JSON")):
+            return failed("The run needs exactly one T1w and one BOLD series. Convert with a single BOLD series.")
+        t1w, bold, sidecar = (paths[kind][0] for kind in ("T1w_NIFTI", "BOLD_NIFTI", "BOLD_JSON"))
+        if "task-rest" not in self._nifti_stem(bold).split("_"):
+            return failed("BOLD input must be a resting-state series (task-rest).")
+
+        findings = self._validate_bids_output(t1w, bold, sidecar)
+        if findings["status"] != "VALIDATED_WAITING_FOR_RESEARCH_AUTHORIZATION":
+            return findings
+        import nibabel as nib
+        findings["acquisition_metadata"] = extract_acquisition_metadata(
+            json.loads(sidecar.read_text(encoding="utf-8")), nib.load(str(bold))
+        )
+        findings["bold"] = {**findings["bold"], "path": str(bold)}
+        findings["t1w"] = {**findings["t1w"], "path": str(t1w)}
+        return findings
 
     def _validate_bids_output(self, t1w_path: Path, bold_path: Path, bold_json_path: Path) -> Dict[str, Any]:
         findings: Dict[str, Any] = {

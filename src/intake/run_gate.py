@@ -61,7 +61,10 @@ def request_upload_run(
     run = executor or disabled_executor
 
     # Re-validate so that staged file hashes are checked again before any use.
-    findings = intake.validate_scan_session(session_id)["validation"]
+    # A converted DICOM session is checked on its BIDS output, not on the raw DICOM files.
+    findings = intake.converted_scan_findings(session_id)
+    if findings is None:
+        findings = intake.validate_scan_session(session_id)["validation"]
     session_dir = intake._session_dir(session_id)
 
     def finish(status: str, reason: str, dataset_id: Optional[str] = None, **extra: Any) -> Dict[str, Any]:
@@ -80,7 +83,10 @@ def request_upload_run(
         problems = findings.get("errors") or findings.get("missing") or [findings.get("status")]
         return finish(NOT_VALIDATED, "Upload has not passed validation: " + "; ".join(map(str, problems)))
 
-    bold_path = session_dir / findings["bold"]["relative_path"]
+    def staged_path(info: Dict[str, Any]) -> Path:
+        return Path(info["path"]) if "path" in info else session_dir / info["relative_path"]
+
+    bold_path = staged_path(findings["bold"])
     match = re.match(r"^(sub-[A-Za-z0-9]+)_", bold_path.name)
     if not match:
         return finish(NOT_VALIDATED, "BOLD filename does not start with a BIDS subject identifier.")
@@ -101,7 +107,7 @@ def request_upload_run(
         "dataset_id": dataset_id,
         "bold_path": bold_path,
         "bold_json_path": bold_path.with_name(bold_path.name.split(".nii")[0] + ".json"),
-        "t1w_path": session_dir / findings["t1w"]["relative_path"],
+        "t1w_path": staged_path(findings["t1w"]),
         "output_dir": session_dir / "runs",
     }
     try:

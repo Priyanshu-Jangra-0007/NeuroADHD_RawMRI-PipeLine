@@ -141,3 +141,11 @@ Outcomes: `NOT_VALIDATED`, `BLOCKED_AUTHORIZATION`, `BLOCKED_EXECUTION_DISABLED`
 Enabling real execution is a separate, reviewed change that also needs the Step 4 template and mask. DICOM sessions are not yet connected: this path uses NIfTI files staged in the upload session.
 
 This supersedes the Step 6 note that participant details do not reach pipeline reports, for completed upload runs only.
+
+## Running a converted DICOM session
+
+After a successful DICOM-to-BIDS conversion, the run request uses the converted files, not the raw
+DICOM files. They must be unchanged since conversion (checked by SHA-256) and contain exactly one
+T1w and one resting-state BOLD series. The same two locks then apply: `preprocessing` approval in
+the authorization register, and an enabled executor. Conversion approval alone does not allow a run.
+Real-scan processing remains disabled. Sessions converted before this change must be converted again.
