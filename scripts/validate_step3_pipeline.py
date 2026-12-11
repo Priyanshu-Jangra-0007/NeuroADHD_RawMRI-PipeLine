@@ -19,7 +19,7 @@ This script executes Phase B, C, D, and E of Step 3 using SYNTHETIC MRI DATA ONL
    - Stage 13 Single-Step Composed Resampling of STC BOLD (Motion + SDC + Coreg + SyN)
    - Measures stage runtimes and peak memory
    - Verifies recovery of injected correlations (r_pos > 0.70, r_neg < -0.65)
-   - Audits all 22 stage outputs and validation gates
+   - Audits all 23 stage outputs and validation gates
 3. Run 2: Determinism and Reproducibility Verification
    - Re-runs identical pipeline with identical seed
    - Asserts numerical determinism (|Run 1 - Run 2| < 1e-7) across CC200 time series and 19,900 Fisher-z edges

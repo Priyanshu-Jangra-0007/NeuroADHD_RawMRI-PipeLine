@@ -830,7 +830,7 @@ def test_step5_1_item6_sdc_qc_wording_explains_meaning_and_limits():
 
 @pytest.fixture(scope="module")
 def skipped_e2e_run(tmp_path_factory: pytest.TempPathFactory) -> Dict[str, Any]:
-    """Run 22-stage synthetic pipeline once with BOTH STC and SDC skipped (no SliceTiming, no fmap/)."""
+    """Run 23-stage synthetic pipeline once with BOTH STC and SDC skipped (no SliceTiming, no fmap/)."""
     root = tmp_path_factory.mktemp("step5_1_skipped_visibility")
     with mock.patch.dict(os.environ, {"NEUROADHD_HMAC_KEY": "step5_1_skipped_visibility_hmac"}, clear=False):
         os.environ.pop("NEUROADHD_MODEL_DIR", None)

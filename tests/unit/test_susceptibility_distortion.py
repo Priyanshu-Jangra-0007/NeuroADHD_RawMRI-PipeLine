@@ -18,7 +18,7 @@ synthetic data generated in-memory or inside pytest's temporary workspace:
 - Single-step nonlinear spatial composition (compose_sdc_transform, apply_composed_sdc_volume,
   apply_motion_transforms(..., sdc_displacement=...), resample_4d_bold(..., sdc_displacement=...))
   achieving sub-voxel landmark TRE and strictly less blur than sequential interpolation
-- Full 22-stage run_poc_v2_pipeline E2E tests & Dashboard SDC API exposure.
+- Full 23-stage run_poc_v2_pipeline E2E tests & Dashboard SDC API exposure.
 """
 from __future__ import annotations
 
@@ -1036,7 +1036,7 @@ def test_single_step_composed_sdc_transform_subvoxel_tre_and_sharpness_gain():
 
 
 def test_run_poc_v2_22stage_with_direct_fieldmap_and_pepolar_fallback(tmp_path: Path):
-    """Verify full 22-stage pipeline with Direct Fieldmap, PEPOLAR SKIPPED_TOOL_UNAVAILABLE, and strict quarantine."""
+    """Verify full 23-stage pipeline with Direct Fieldmap, PEPOLAR SKIPPED_TOOL_UNAVAILABLE, and strict quarantine."""
     with mock.patch.dict(os.environ, {"NEUROADHD_HMAC_KEY": "step5_e2e_test_hmac_key_2026"}, clear=False):
         os.environ.pop("NEUROADHD_MODEL_DIR", None)
 

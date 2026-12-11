@@ -1,6 +1,6 @@
 """Integration tests for the executable PoC V2 runner (scripts/run_poc_v2.py).
 
-Verifies that the actual runner orchestrator completes the complete 19-stage pipeline,
+Verifies that the actual runner orchestrator completes the complete 23-stage pipeline,
 produces all required export artifacts, enforces strict spatial geometry at boundaries,
 validates against the provenance schema, and blocks real subject processing.
 """
@@ -60,7 +60,7 @@ class TestRunnerPoCV2Synthetic(unittest.TestCase):
         self.tmp_dir.cleanup()
 
     def test_runner_poc_v2_synthetic_end_to_end(self):
-        """Invoke the actual runner orchestrator and verify all 19 stages and output artifacts."""
+        """Invoke the actual runner orchestrator and verify all 23 stages and output artifacts."""
         res = run_poc_v2_pipeline(
             bold_path=self.synth_paths["bold_nii"],
             bold_json_path=self.synth_paths["bold_json"],

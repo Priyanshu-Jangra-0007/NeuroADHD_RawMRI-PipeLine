@@ -14,7 +14,7 @@ or under pytest's temporary workspace:
 - Scaled NIfTI (scl_slope/scl_inter) handling and bit-exact determinism
 - BIDS derivative immutability (input SHA-256 unchanged; StartTime/+TR/2 origin shift)
 - Double slice-timing correction prevention (directly and via run_poc_v2_pipeline)
-- 22-stage preprocessing order (Stage 2 raw motion estimation before Stage 3 STC & Stage 4 SDC, single-step resampling)
+- 23-stage preprocessing order (Stage 2 raw motion estimation before Stage 3 STC & Stage 4 SDC, single-step resampling)
 - Realistic 37-slice x 240-volume source-to-61-slice end-to-end integration
 - Strict synthetic-only safety enforcement (real-data paths & symlinks rejected)
 """
@@ -956,7 +956,7 @@ def test_26_27_synthetic_only_enforcement_and_real_data_rejection(tmp_path: Path
 
 
 def test_run_poc_v2_pipeline_stage3_stc_applied_skipped_and_double_blocked(tmp_path: Path):
-    """End-to-end 22-stage runner tests: STC APPLIED, SKIPPED_MISSING_METADATA, SKIPPED_UNKNOWN_SLICE_AXIS, and double-STC fail-closed."""
+    """End-to-end 23-stage runner tests: STC APPLIED, SKIPPED_MISSING_METADATA, SKIPPED_UNKNOWN_SLICE_AXIS, and double-STC fail-closed."""
     with mock.patch.dict(os.environ, {"NEUROADHD_HMAC_KEY": "step4_integration_test_key"}, clear=False):
         os.environ.pop("NEUROADHD_MODEL_DIR", None)
 
@@ -1178,7 +1178,7 @@ def test_motion_estimated_from_raw_bold_before_stc_and_single_step_resampling(tm
 
 
 def test_realistic_37slice_240vol_source_to_61slice_e2e(tmp_path: Path):
-    """Source-acquisition 37-slice x 240-volume BOLD -> 61-slice MNI/CC200 full 22-stage E2E test."""
+    """Source-acquisition 37-slice x 240-volume BOLD -> 61-slice MNI/CC200 full 23-stage E2E test."""
     with mock.patch.dict(os.environ, {"NEUROADHD_HMAC_KEY": "step4_1_37slice_240vol_key"}, clear=False):
         os.environ.pop("NEUROADHD_MODEL_DIR", None)
         rng = np.random.default_rng(37240)

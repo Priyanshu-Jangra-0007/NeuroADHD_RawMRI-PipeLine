@@ -24,6 +24,7 @@ RUN pip install --no-cache-dir -r requirements-lock.txt
 # Copy application source code, configs, scripts, and tests
 COPY src/ ./src/
 COPY configs/ ./configs/
+COPY data/ ./data/
 COPY scripts/ ./scripts/
 COPY tests/ ./tests/
 COPY README.md .

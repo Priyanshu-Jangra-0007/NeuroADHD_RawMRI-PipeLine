@@ -621,15 +621,13 @@ def generate_synthetic_phantom_session(
     ec = (15, 15, 10)
     epi_brain = ((ex - ec[0]) ** 2 + (ey - ec[1]) ** 2 + (ez - ec[2]) ** 2) <= 9 ** 2
 
-    # A radially symmetric sphere makes rotation unobservable to mutual-information registration,
-    # which produced spurious ~2 degree "motion". Add an off-centre static blob to break symmetry.
-    def _gauss(c, sig):
-        return np.exp(-(((ex - c[0]) / sig[0]) ** 2 + ((ey - c[1]) / sig[1]) ** 2 + ((ez - c[2]) / sig[2]) ** 2))
+    # A uniform sphere makes rotation unobservable to mutual-information registration, which
+    # produced spurious ~2 degree "motion". Real brains have rich static structure, so add a
+    # smooth, seeded, static texture (independent of the signal/noise random stream).
+    from scipy.ndimage import gaussian_filter
 
-    blob = (
-        80.0 * _gauss((20.0, 11.0, 12.0), (2.5, 2.2, 2.0))
-        + 56.0 * _gauss((10.0, 18.0, 7.0), (3.0, 2.0, 2.5))
-    ).astype(np.float32)
+    _tex = gaussian_filter(np.random.RandomState(seed + 1009).randn(*epi_shape), 1.5)
+    blob = (30.0 * _tex / float(_tex[epi_brain].std())).astype(np.float32)
     bold_data = np.zeros((*epi_shape, t_vol), dtype=np.float32)
     for t in range(t_vol):
         vol = np.zeros(epi_shape, dtype=np.float32)
