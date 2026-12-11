@@ -160,6 +160,33 @@ def _build_registration_provenance(
     return reg_payload
 
 
+import re as _re
+
+_SAFE_SUBJECT_RE = _re.compile(r"^sub-[A-Za-z0-9][A-Za-z0-9_-]*$")
+_SAFE_SESSION_RE = _re.compile(r"^ses-[A-Za-z0-9][A-Za-z0-9_-]*$")
+
+
+def validate_bids_identifiers(subject_id: str, session_id: str) -> None:
+    """Reject identifiers that could escape the output directory (path separators, dots)."""
+    if not _SAFE_SUBJECT_RE.match(str(subject_id)):
+        raise ValueError(
+            f"Invalid subject_id '{subject_id}': must match 'sub-<letters/digits/_/->' (no path separators or dots)."
+        )
+    if not _SAFE_SESSION_RE.match(str(session_id)):
+        raise ValueError(
+            f"Invalid session_id '{session_id}': must match 'ses-<letters/digits/_/->' (no path separators or dots)."
+        )
+
+
+def _resolve_defacing_algorithm(algorithm, pydeface_executable, defacing_runner):
+    """Resolve 'auto': use pydeface when installed, otherwise the pure-Python Quickshear."""
+    if algorithm not in (None, "auto"):
+        return algorithm
+    if pydeface_executable is not None or defacing_runner is not None or shutil.which("pydeface"):
+        return None
+    return "quickshear"
+
+
 def compute_sha256(file_path: Union[str, Path]) -> str:
     """Compute hex SHA-256 digest of a file on disk."""
     path = Path(file_path)
@@ -574,6 +601,7 @@ def generate_synthetic_phantom_session(
     approved_template_dir: Optional[Union[str, Path]] = None,
 ) -> Dict[str, Any]:
     """Construct a clean, valid synthetic BIDS session with anatomical and functional data."""
+    validate_bids_identifiers(subject_id, session_id)
     if approved_template_dir is not None and canonical_atlas_path is None:
         raise ValueError("The approved template can only be used with the canonical CC200 atlas.")
     np.random.seed(seed)
@@ -593,11 +621,21 @@ def generate_synthetic_phantom_session(
     ec = (15, 15, 10)
     epi_brain = ((ex - ec[0]) ** 2 + (ey - ec[1]) ** 2 + (ez - ec[2]) ** 2) <= 9 ** 2
 
+    # A radially symmetric sphere makes rotation unobservable to mutual-information registration,
+    # which produced spurious ~2 degree "motion". Add an off-centre static blob to break symmetry.
+    def _gauss(c, sig):
+        return np.exp(-(((ex - c[0]) / sig[0]) ** 2 + ((ey - c[1]) / sig[1]) ** 2 + ((ez - c[2]) / sig[2]) ** 2))
+
+    blob = (
+        80.0 * _gauss((20.0, 11.0, 12.0), (2.5, 2.2, 2.0))
+        + 56.0 * _gauss((10.0, 18.0, 7.0), (3.0, 2.0, 2.5))
+    ).astype(np.float32)
     bold_data = np.zeros((*epi_shape, t_vol), dtype=np.float32)
     for t in range(t_vol):
         vol = np.zeros(epi_shape, dtype=np.float32)
         # Low frequency physiological signal + Gaussian noise
-        vol[epi_brain] = 100.0 + np.sin(0.1 * t) * 5.0 + np.random.normal(0, 2, np.sum(epi_brain))
+        vol[epi_brain] = 100.0 + np.sin(0.1 * t) * 5.0 + np.random.normal(0, 1, np.sum(epi_brain))
+        vol[epi_brain] += blob[epi_brain]
         bold_data[..., t] = vol
 
     bold_nii_path = func_dir / f"{subject_id}_{session_id}_task-rest_bold.nii.gz"
@@ -955,6 +993,7 @@ def run_poc_v2_pipeline(
     t1w_path = Path(t1w_path)
     atlas_path = Path(atlas_path)
     template_path = Path(template_path)
+    validate_bids_identifiers(subject_id, session_id)
     output_dir = Path(output_dir)
     if manifest_path is not None:
         manifest_path = Path(manifest_path)
@@ -1020,6 +1059,7 @@ def run_poc_v2_pipeline(
         frozen_pipe, frozen_clf = verify_and_load_frozen_model(target_model_dir)
 
     run_tag = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    defacing_algorithm = _resolve_defacing_algorithm(defacing_algorithm, pydeface_executable, defacing_runner)
     # Active staging directory for isolation: partial outputs will never be mistaken for successful runs
     sub_out_dir = output_dir / subject_id / f".staging_run_{run_tag}"
     scratch_dir = sub_out_dir / "scratch"
@@ -2068,8 +2108,8 @@ def run_poc_v2_pipeline(
                 "fd_tsv": sub_out_dir / "framewise_displacement.tsv",
                 "confounds_tsv": sub_out_dir / "confounds.tsv",
                 "confound_report_json": sub_out_dir / "confound_report.json",
-                "motion_qc_report_json": motion_qc_report_path,
-                "motion_qc_summary_txt": motion_qc_summary_path,
+                "motion_qc_report_json": final_out_dir / Path(motion_qc_report_path).name,
+                "motion_qc_summary_txt": final_out_dir / Path(motion_qc_summary_path).name,
                 "qc_coreg_png": sub_out_dir / "qc_registration_epi_to_t1w.png",
                 "qc_norm_png": sub_out_dir / "qc_registration_t1w_to_mni.png",
                 "qc_tissue_png": sub_out_dir / "qc_tissue_masks.png",
@@ -2265,6 +2305,7 @@ def main():
     )
 
     args = parser.parse_args()
+    validate_bids_identifiers(args.subject_id, args.session_id)
 
     is_synthetic_cli = args.mode == "synthetic" and not args.allow_real_scans
     resolved_cli_reg = resolve_registration_profile(

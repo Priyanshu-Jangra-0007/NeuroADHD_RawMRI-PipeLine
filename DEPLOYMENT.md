@@ -6,7 +6,7 @@
 
 This document specifies the deployment architecture, OS-level memory isolation controls, and reproducible runtime configuration for the **NeuroADHD RawMRI PoC V2** pipeline.
 
-The pipeline processes synthetic resting-state functional MRI (rs-fMRI) phantoms through a 19-stage preprocessing orchestrator, culminating in 200 CC200 ROI time series and 19,900 Fisher-z transformed functional connectivity features.
+The pipeline processes synthetic resting-state functional MRI (rs-fMRI) phantoms through a 23-stage preprocessing orchestrator, culminating in 200 CC200 ROI time series and 19,900 Fisher-z transformed functional connectivity features.
 
 ### Core Deployment Contracts
 1. **Operating-System Memory Ceiling**: A hard container limit of **2560 MiB (2.5 GiB)** enforced by the Linux kernel via Control Groups (cgroup v2 / v1).
@@ -21,7 +21,7 @@ The pipeline processes synthetic resting-state functional MRI (rs-fMRI) phantoms
 ### Container Specification
 - **Base Image**: `python:3.11-slim` (Debian 12 Bookworm slim)
 - **Architecture**: Tested and verified on Apple Silicon ARM64 (`aarch64`) and x86_64 (`amd64`).
-- **Dependencies**: 100% pinned via `requirements-lock.txt` using pre-compiled `manylinux_2_17_aarch64` wheels with zero native compilation steps during build.
+- **Dependencies**: 100% pinned via `requirements-lock.txt` using pre-compiled binary wheels (manylinux/aarch64 and x86_64) where available.
 - **Process Privilege**: Unprivileged service user `neuro` (`UID 999:GID 999`). Root execution is explicitly prohibited.
 
 ### Process Environment Variables
