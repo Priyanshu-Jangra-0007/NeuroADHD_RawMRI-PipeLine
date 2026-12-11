@@ -6,6 +6,7 @@ records which files were approved; this module only reads and compares them.
 
 import hashlib
 import json
+import shutil
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
 
@@ -57,4 +58,37 @@ def verify_templates(
         "template_id": manifest["choice"]["template_id"],
         "all_ok": bool(files) and all(item["status"] == "OK" for item in files),
         "files": files,
+    }
+
+
+def _brain_template_entry(manifest: Dict[str, Any]) -> Dict[str, Any]:
+    return next(e for e in manifest["files"] if e["role"] == "anatomical_brain_template")
+
+
+def copy_approved_brain_template(
+    source_dir: Union[str, Path],
+    destination_dir: Union[str, Path],
+    manifest: Optional[Dict[str, Any]] = None,
+) -> Path:
+    """Copy the approved brain template, only after every recorded file verifies."""
+    manifest = manifest or load_template_manifest()
+    report = verify_templates(source_dir, manifest)
+    if not report["all_ok"]:
+        problems = ", ".join(f"{f['filename']}: {f['status']}" for f in report["files"] if f["status"] != "OK")
+        raise ValueError(f"Approved template files failed verification ({problems}).")
+    name = _brain_template_entry(manifest)["filename"]
+    destination = Path(destination_dir) / name
+    shutil.copyfile(Path(source_dir) / name, destination)
+    return destination
+
+
+def describe_template(path: Union[str, Path], manifest: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Record which template a run used and whether it is the approved brain template."""
+    manifest = manifest or load_template_manifest()
+    sha256 = _digest(Path(path), "sha256")
+    approved = sha256 == _brain_template_entry(manifest).get("sha256")
+    return {
+        "filename": Path(path).name,
+        "sha256": sha256,
+        "approved_template_id": manifest["choice"]["template_id"] if approved else None,
     }

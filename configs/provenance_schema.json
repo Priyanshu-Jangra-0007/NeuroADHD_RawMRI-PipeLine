@@ -33,6 +33,15 @@
       "type": "integer",
       "minimum": 22
     },
+    "template": {
+      "type": "object",
+      "required": ["filename", "sha256", "approved_template_id"],
+      "properties": {
+        "filename": {"type": "string"},
+        "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "approved_template_id": {"type": ["string", "null"]}
+      }
+    },
     "acquisition_metadata": {
       "type": "object",
       "required": ["fields", "header", "missing", "invalid", "required_missing_or_invalid"],

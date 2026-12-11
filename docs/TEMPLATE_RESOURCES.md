@@ -43,6 +43,18 @@ reports the overlap (Dice) and correlation before and after. The pass limits (0.
 provisional. A pass shows that the code works with these files. It does not show accuracy on real
 brains.
 
+## Use the template in a synthetic pipeline run
+
+```bash
+NEUROADHD_HMAC_KEY=local_test_key python scripts/run_poc_v2.py \
+  --mode synthetic --atlas-mode canonical \
+  --template-dir data/templates --output-dir outputs/approved_template_run
+```
+
+All recorded files are verified before the run starts. The scans are still synthetic; only the
+registration target changes. `provenance.json` records the template under `template`. The
+dashboard does not use this option, and real scans stay blocked.
+
 ## What is not established
 
 - **Historical parity:** C-PAC 0.3.9.1's
@@ -50,8 +62,8 @@ brains.
   point to FSL's `MNI152_T1_2mm` files. The historical run did not use all defaults (its tissue
   thresholds differ), so its template is likely but unconfirmed.
 - **Identical results:** C-PAC defaulted to ANTs registration; this pipeline uses DIPY.
-- **Pipeline use:** nothing loads these files by default.
-  Synthetic runs still generate their own stand-in template.
+- **Pipeline use:** only synthetic runs given `--template-dir` use these files.
+  Without the option, a generated stand-in template is used.
 - **Licence:** no LICENSE file was found in the source repository, and the
   [FSL licence](https://fsl.fmrib.ox.ac.uk/fsl/docs/license.html) is free for non-commercial use only.
 

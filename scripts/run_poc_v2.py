@@ -49,6 +49,7 @@ from typing import Any, Callable, Dict, Optional, Sequence, Tuple, Union
 import nibabel as nib
 import numpy as np
 import pandas as pd
+from nilearn.image import resample_to_img
 from dipy.align.imaffine import AffineMap
 from scipy.ndimage import map_coordinates
 
@@ -105,6 +106,7 @@ from src.preprocessing.registration import (
     register_t1w_to_mni,
     resample_4d_bold,
     resample_mask_to_target,
+    t1w_map_for_target_grid,
     resolve_registration_profile,
 )
 from src.preprocessing.segmentation import (
@@ -131,6 +133,7 @@ from src.validation.authorization_gate import (
     ResearchAuthorizationGate,
 )
 from src.validation.bids_validator import BIDSInputValidator
+from src.validation.template_resources import copy_approved_brain_template, describe_template
 from src.validation.memory_guard import (
     DEFAULT_CONTAINER_MEMORY_LIMIT_BYTES,
     get_cgroup_memory_stats,
@@ -568,8 +571,11 @@ def generate_synthetic_phantom_session(
     total_readout_time: Optional[float] = None,
     fieldmap_mode: Optional[str] = None,
     b0_field_hz: Optional[np.ndarray] = None,
+    approved_template_dir: Optional[Union[str, Path]] = None,
 ) -> Dict[str, Any]:
     """Construct a clean, valid synthetic BIDS session with anatomical and functional data."""
+    if approved_template_dir is not None and canonical_atlas_path is None:
+        raise ValueError("The approved template can only be used with the canonical CC200 atlas.")
     np.random.seed(seed)
     session_dir = work_dir / subject_id / session_id
     func_dir = session_dir / "func"
@@ -717,6 +723,10 @@ def generate_synthetic_phantom_session(
 
         atlas_path = template_dir / "cc200_synthetic_atlas.nii.gz"
         nib.save(nib.Nifti1Image(atlas_data, target_affine), str(atlas_path))
+
+    if approved_template_dir is not None:
+        # Same synthetic scans; only the registration target changes. Signed in the manifest below.
+        mni_path = copy_approved_brain_template(approved_template_dir, template_dir)
 
     # Populate valid SliceTiming and SliceEncodingDirection matching final BOLD geometry
     if include_slice_timing:
@@ -1505,11 +1515,12 @@ def run_poc_v2_pipeline(
         # -------------------------------------------------------------
         current_stage = "Stage 15: Tissue Mask Resampling"
         print("\n[Stage 15/23] Resampling eroded WM/CSF masks into CC200 grid via SyN...")
+        mask_map = t1w_map_for_target_grid(syn_map, m_t1w_to_mni, target_shape, target_affine)
         wm_eroded_mni = resample_mask_to_target(
-            tissue_masks["mask_wm_eroded"], syn_map, target_shape, target_affine
+            tissue_masks["mask_wm_eroded"], mask_map, target_shape, target_affine
         )
         csf_eroded_mni = resample_mask_to_target(
-            tissue_masks["mask_csf_eroded"], syn_map, target_shape, target_affine
+            tissue_masks["mask_csf_eroded"], mask_map, target_shape, target_affine
         )
         print(f"  -> Standard space mask voxels: WM={int(np.count_nonzero(wm_eroded_mni.dataobj))}, "
               f"CSF={int(np.count_nonzero(csf_eroded_mni.dataobj))}")
@@ -1612,7 +1623,13 @@ def run_poc_v2_pipeline(
             target_affine,
         )
         qc_norm_path = sub_out_dir / "qc_registration_t1w_to_mni.png"
-        generate_normalization_qc_overlay(mni_img, t1w_resampled_mni, qc_norm_path)
+        qc_template_img = mni_img
+        if mni_img.shape[:3] != target_shape or not np.allclose(mni_img.affine, target_affine, atol=1e-3):
+            # Picture only: put the template on the atlas grid so both images line up.
+            qc_template_img = resample_to_img(
+                mni_img, t1w_resampled_mni, interpolation="linear", copy_header=True, force_resample=True
+            )
+        generate_normalization_qc_overlay(qc_template_img, t1w_resampled_mni, qc_norm_path)
 
         # 3. Tissue Mask QC Overlay
         qc_tissue_path = sub_out_dir / "qc_tissue_masks.png"
@@ -1811,6 +1828,7 @@ def run_poc_v2_pipeline(
             "site": "SYNTHETIC_BENCHMARK",
             "cohort_split": "synthetic",
             "pipeline_stages_total": 23,
+            "template": describe_template(template_path),
             "preprocessing_order": [
                 "1. BIDS Input & Sidecar Metadata Validation",
                 "2. 3D Rigid Motion Parameter Estimation (Raw Uncorrected BOLD)",
@@ -2163,6 +2181,13 @@ def main():
         help="Path to authentic canonical CC200 atlas (default: data/atlases/cc200_roi_atlas.nii.gz).",
     )
     parser.add_argument(
+        "--template-dir",
+        type=Path,
+        default=None,
+        help="Synthetic runs with --atlas-mode canonical only: folder holding the approved MNI152 files "
+        "(see docs/TEMPLATE_RESOURCES.md). Without it a generated stand-in template is used.",
+    )
+    parser.add_argument(
         "--enforce-container-memory",
         action="store_true",
         default=False,
@@ -2272,6 +2297,7 @@ def main():
             t_vol=args.t_vol,
             seed=args.seed,
             canonical_atlas_path=canonical_atlas,
+            approved_template_dir=args.template_dir,
         )
 
         res = run_poc_v2_pipeline(

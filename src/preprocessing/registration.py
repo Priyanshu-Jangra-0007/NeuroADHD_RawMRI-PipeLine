@@ -677,6 +677,34 @@ def compose_transformations(
     return composed_map
 
 
+def t1w_map_for_target_grid(
+    syn_mapping: DiffeomorphicMap,
+    affine_t1w_to_mni: np.ndarray,
+    target_shape: Tuple[int, int, int],
+    target_affine: np.ndarray,
+) -> DiffeomorphicMap:
+    """Return the T1w-to-MNI map whose output grid is the target (atlas) grid.
+
+    The SyN map outputs onto the template grid. When that already matches the target grid it is
+    returned unchanged. A 2 mm template and the 3 mm CC200 atlas differ, so the same transform
+    is re-expressed with the atlas as its output grid.
+    """
+    codomain = getattr(syn_mapping, "codomain_shape", None)
+    if not isinstance(syn_mapping, DiffeomorphicMap) or codomain is None:
+        return syn_mapping
+    if tuple(int(v) for v in codomain[:3]) == tuple(int(v) for v in target_shape[:3]):
+        return syn_mapping
+    return compose_transformations(
+        rigid_epi_to_t1w=np.eye(4),
+        affine_t1w_to_mni=affine_t1w_to_mni,
+        syn_mapping=syn_mapping,
+        target_shape=target_shape,
+        target_affine=target_affine,
+        source_shape=tuple(int(v) for v in syn_mapping.domain_shape[:3]),
+        source_affine=syn_mapping.domain_grid2world,
+    )
+
+
 def compose_volume_transform(
     composed_map: DiffeomorphicMap,
     motion_transform: Union[AffineMap, np.ndarray],
