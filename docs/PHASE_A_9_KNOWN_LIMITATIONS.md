@@ -42,7 +42,7 @@ This document formally records the **eight core scientific and methodological li
 
 ### 2.5 Site Effects & Scanner Inter-Vendor Generalization
 - **Limitation:** Multi-site neuroimaging studies suffer from severe inter-scanner variance (Siemens vs. Philips vs. GE, 1.5T vs. 3.0T field strength, differing RF head coils).
-- **Scientific Implication:** Machine learning models trained on one site frequently suffer from performance degradation when tested on unseen sites (historical drop from ~67% within-site to ~62% cross-site accuracy). The frozen Random Forest classifier is an exploratory research baseline and must not be interpreted as an invariant universal diagnostic tool.
+- **Scientific Implication:** Machine learning models trained on one site frequently suffer from performance degradation when tested on unseen sites. The frozen Random Forest classifier is an exploratory research baseline and must not be interpreted as an invariant universal diagnostic tool.
 
 ### 2.6 Pediatric Head Motion Confounding
 - **Limitation:** Pediatric ADHD participants exhibit significantly greater head movement than age-matched neurotypical controls.
