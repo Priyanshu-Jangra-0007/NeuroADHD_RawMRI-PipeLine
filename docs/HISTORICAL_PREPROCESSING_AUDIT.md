@@ -69,3 +69,31 @@ Rather than attempting to resurrect a fragile 2015 Python 2.7 environment, the r
    - Normalization: MNI152 standard space.
    - Parcellation: CC200 atlas yielding exactly 200 ROI time series.
 3. **One-Scan Validation**: Validate feature distributions and edge correlations against historical CC200 outputs for the same subject in Phase 2.
+
+---
+
+## Update 2026-12-11: search for the missing run settings
+
+**Local search:** 11 text files (`.yml`, `.yaml`, `.log`, stdout and `.md`) in the
+`ADHD200_Official` folder were searched for template, registration, scrubbing, slice-timing,
+dummy-scan and related command names. No line matched. The project owner ran the search and
+reported the result. Other folders and the S3 logs were not searched again.
+
+**C-PAC 0.3.9.1 shipped defaults**, from
+[`configs/pipeline_config.yml`](https://github.com/FCP-INDI/C-PAC/blob/v0.3.9.1/configs/pipeline_config.yml).
+These are reference values, **not evidence of what the historical run used**:
+
+| Setting | Default |
+|---|---|
+| Anatomical registration | ANTs |
+| Templates | FSL `MNI152_T1` |
+| Anatomical and functional resolution | 2 mm |
+| Motion scrubbing | Off (threshold 0.2 if enabled) |
+| Slice-timing correction | Off |
+| First volume used | 0 (none removed) |
+| Tissue thresholds (CSF / GM / WM) | 0.98 / 0.70 / 0.98 |
+
+The historical run used tissue thresholds of 0.96 / 0.70 / 0.96, so it did not use every default.
+
+**Conclusion:** exact parity with the historical C-PAC run remains **unconfirmed**. Its template,
+scrubbing, slice-timing and dummy-scan settings are still not verified.
