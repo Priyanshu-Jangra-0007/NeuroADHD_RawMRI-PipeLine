@@ -101,8 +101,9 @@ def test_missing_or_inconsistent_report_fails_closed(report):
 def test_pipeline_writes_gated_prediction(tmp_path: Path, monkeypatch, atlas_mode):
     """Full synthetic runs with unmodified motion QC.
 
-    The canonical-atlas input is only short, so it predicts. The spherical default
-    phantom yields large apparent motion (its rotation is unobservable), so it is blocked.
+    Both phantoms are static and only short (duration verdict softened for synthetic runs),
+    so both pass the motion gate and predict. Blocking on real motion is covered by the
+    direct gate tests above.
     """
     pipeline = _Pipeline()
     monkeypatch.setattr(model_verifier, "verify_and_load_frozen_model", lambda _dir: (pipeline, _Model()))
@@ -139,14 +140,9 @@ def test_pipeline_writes_gated_prediction(tmp_path: Path, monkeypatch, atlas_mod
     assert result["status"] == "SUCCESS"
     assert "model_prediction" in manifest["artifacts"]
     assert prediction["motion_qc"]["verdict"] == "REJECT"
-    if atlas_mode == "canonical":
-        assert prediction["status"] == "SUCCESS"
-        assert prediction["motion_qc"]["short_duration_expected_synthetic"] is True
-        assert pipeline.calls == 1
-    else:
-        assert prediction["status"] == BLOCKED_STATUS
-        assert prediction["adhd_probability"] is None
-        assert pipeline.calls == 0
+    assert prediction["status"] == "SUCCESS"
+    assert prediction["motion_qc"]["short_duration_expected_synthetic"] is True
+    assert pipeline.calls == 1
 
 
 def test_frontend_shows_blocked_and_qc_details():

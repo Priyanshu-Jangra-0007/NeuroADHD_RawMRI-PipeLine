@@ -1509,7 +1509,15 @@ async function uploadIntake(kind, files, button) {
     }
 
     if (progress) progress.textContent = `Intake complete · session ${sessionId}`;
-    showToast(kind === "scan" ? "MRI files uploaded and validation completed." : "Report upload and extraction completed.");
+    if (kind === "scan") {
+      const vStatus = result.validation?.status;
+      const ok = vStatus === "VALIDATED_WAITING_FOR_RESEARCH_AUTHORIZATION";
+      showToast(ok
+        ? "MRI files uploaded and passed validation."
+        : `MRI files uploaded, but validation did not pass (${vStatus || "unknown status"}).`);
+    } else {
+      showToast("Report upload and extraction completed.");
+    }
     await refreshStagedSessions();
   } catch (error) {
     if (progress) {

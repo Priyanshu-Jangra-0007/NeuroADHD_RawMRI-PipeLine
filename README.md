@@ -177,8 +177,8 @@ NEUROADHD_HMAC_KEY="local_test_key" pytest tests -q
 ```
 
 **Test Suite Metrics (Re-measured December 2026 on Python 3.11, Steps 1–9 Complete):**
-- **Collected:** 672 tests
-- **Passed:** 664 passed
+- **Collected:** 673 tests
+- **Passed:** 665 passed
 - **Skipped:** 7 skipped
 - **Expected failures (xfail):** 1
 - **Failed:** 0 failed

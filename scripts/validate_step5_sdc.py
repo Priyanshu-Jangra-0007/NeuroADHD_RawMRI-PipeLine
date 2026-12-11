@@ -2,7 +2,7 @@
 """Step 5 Susceptibility Distortion Correction (SDC) Validation Script (DEC-SDC-02).
 
 Generates external synthetic MRI fixtures and runs end-to-end physics, safety,
-transformation-composition, and canonical CC200 22-stage validation outside Git:
+transformation-composition, and canonical CC200 23-stage validation outside Git:
     <parent_dir>/NeuroADHD_Step5_Synthetic/  (or NEUROADHD_STEP5_ROOT env var)
 
 Covers:
@@ -20,7 +20,7 @@ Covers:
      PEPOLAR without topup -> SKIPPED_TOOL_UNAVAILABLE (plus mocked topup_runner success).
 4. Independent 5-landmark TRE & peak-sharpness validation of compose_sdc_transform() +
    apply_composed_sdc_volume() + resample_4d_bold() vs sequential multi-step resampling.
-5. Source-acquisition-like 64x64x37x240 canonical CC200 22-stage E2E validation:
+5. Source-acquisition-like 64x64x37x240 canonical CC200 23-stage E2E validation:
    - Run A (PEPOLAR missing topup): SKIPPED_TOOL_UNAVAILABLE, odd-37-slice config,
      raw BOLD immutability, Stage 2 motion identical to baseline.
    - Run B (Direct Hz fieldmap, Run 1 + Run 2): APPLIED_DIRECT_FIELDMAP, Stage 11
@@ -832,7 +832,7 @@ def _build_37slice_canonical_sdc_session(
 
 
 def run_step5_e2e_validations(out_root: Path) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """Run canonical 64x64x37x240 22-stage E2E validation for PEPOLAR (missing topup) and Direct Hz."""
+    """Run canonical 64x64x37x240 23-stage E2E validation for PEPOLAR (missing topup) and Direct Hz."""
     # E2E Run A: PEPOLAR with absent FSL topup -> SKIPPED_TOOL_UNAVAILABLE + odd-37 config
     pep_case = _build_37slice_canonical_sdc_session(out_root / "e2e_pepolar", "sub-synthetic531", mode="pepolar", seed=123)
     with mock.patch("src.preprocessing.susceptibility_distortion.shutil.which", return_value=None):
@@ -1059,7 +1059,7 @@ def run_step5_validation(root_dir: Optional[Path] = None) -> Dict[str, Any]:
         f"peak sharpness gain=+{composed_tre['peak_sharpness_gain']:.2f}"
     )
 
-    print("\n[4/4] Running 64x64x37x240 canonical CC200 22-stage E2E (PEPOLAR missing topup + Direct Hz Run 1/2)...")
+    print("\n[4/4] Running 64x64x37x240 canonical CC200 23-stage E2E (PEPOLAR missing topup + Direct Hz Run 1/2)...")
     e2e_pep, e2e_dir = run_step5_e2e_validations(out_root)
     s_qc = e2e_dir["sdc_provenance"]["correction_qc"]
     print(
