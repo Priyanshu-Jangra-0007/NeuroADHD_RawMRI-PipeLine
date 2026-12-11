@@ -172,6 +172,9 @@ site Peking_2:
 - **Accuracy:** 60% (12 of 20; 95% interval about 39% to 78%).
 - **ROC AUC:** 0.56.
 
+A pre-registered follow-up of the locked pipeline did not meet its success criteria
+([Study 2 report](https://github.com/Priyanshu-Jangra-0007/NEUROADHD/blob/main/docs/study2/STUDY2_REPORT.md)).
+
 This result cannot be distinguished from guessing. Earlier versions quoted 67.4% (10-fold) and 62.1% (leave-one-site-out). No run output supporting them is in this repository, so do not quote them unless the original output is found.
 
 > [!CAUTION]

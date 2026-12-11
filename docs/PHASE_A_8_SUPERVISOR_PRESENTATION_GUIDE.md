@@ -169,6 +169,7 @@
 - **Talking Points:**
   - **Locked test (Peking_2, 20 subjects):** 60% accuracy (12 of 20; 95% interval about 39% to 78%).
   - **ROC AUC:** 0.56, where 0.5 is guessing.
+  - **Pre-registered follow-up:** the locked pipeline did not meet its success criteria ([Study 2 report](https://github.com/Priyanshu-Jangra-0007/NEUROADHD/blob/main/docs/study2/STUDY2_REPORT.md)).
   - Illustrates the profound challenge of scanner protocol variance and phenotypic heterogeneity.
   - **Key Limitations:** Small cohort sizes, scanner vendor differences, pediatric motion confounding, sample imbalance.
   - PoC V2 has undergone rigorous synthetic testing, but has not yet processed authentic participant scans.
