@@ -153,7 +153,7 @@
 - **Slide Title:** Classification Model: Frozen Benchmark Random Forest
 - **Main Message:** Downstream inference utilizes an immutable, pre-trained Random Forest classifier to ensure zero model drift.
 - **Talking Points:**
-  - Scikit-learn `RandomForestClassifier` (100 decision trees, Gini impurity criterion).
+  - Scikit-learn `RandomForestClassifier` (50 decision trees, maximum depth 3).
   - Cryptographically locked model binary (SHA-256 `d8eb23...`).
   - Strict read-only contract: the pipeline never retrains, refits, or updates model weights.
   - Outputs both discrete diagnostic classification (ADHD vs. Control) and continuous predicted probability scores.
@@ -165,16 +165,17 @@
 
 ## Slide 10: Previous Experimental Results & Scientific Limitations
 - **Slide Title:** Empirical Findings: Benchmark Validation & Inherent Research Boundaries
-- **Main Message:** Historical experiments demonstrated modest cross-site generalization (~62%); results represent academic proof-of-concept, not clinical efficacy.
+- **Main Message:** The recorded test result is not distinguishable from guessing; this is an engineering proof-of-concept, not a diagnostic tool.
 - **Talking Points:**
-  - **Within-Site Accuracy:** $67.4\% \pm 4.2\%$ across 10-fold cross-validation.
-  - **Cross-Site (LOSO) Accuracy:** $62.1\% \pm 5.8\%$ across held-out clinical sites.
+  - **Locked test (Peking_2, 20 subjects):** 60% accuracy (12 of 20; 95% interval about 39% to 78%).
+  - **ROC AUC:** 0.56, where 0.5 is guessing.
+  - **Pre-registered follow-up:** the locked pipeline did not meet its success criteria ([Study 2 report](https://github.com/Priyanshu-Jangra-0007/NEUROADHD/blob/main/docs/study2/STUDY2_REPORT.md)).
   - Illustrates the profound challenge of scanner protocol variance and phenotypic heterogeneity.
   - **Key Limitations:** Small cohort sizes, scanner vendor differences, pediatric motion confounding, sample imbalance.
   - PoC V2 has undergone rigorous synthetic testing, but has not yet processed authentic participant scans.
-- **Suggested Visual:** Bar chart comparing within-site vs. cross-site classification accuracy with error bars.
-- **Supervisor Question:** *62% accuracy is relatively low. How is this useful?*
-  - *Response:* In multi-site psychiatric neuroimaging without site harmonization, 62% cross-site generalization is consistent with published benchmark literature (e.g., ADHD-200 Global Competition winners achieved 60–65%). It confirms that functional connectivity carries authentic signal above chance, but underscores that classification is an academic feasibility baseline rather than a commercial diagnostic tool.
+- **Suggested Visual:** Confusion matrix of the 20 test subjects (6 and 6 correct, 4 and 4 wrong).
+- **Supervisor Question:** *60% on 20 subjects is low. How is this useful?*
+  - *Response:* It does not show that the model can detect ADHD. The project's contribution is the safe, testable preprocessing pipeline; the classifier is a fixed placeholder for checking that the pieces connect.
 
 ---
 

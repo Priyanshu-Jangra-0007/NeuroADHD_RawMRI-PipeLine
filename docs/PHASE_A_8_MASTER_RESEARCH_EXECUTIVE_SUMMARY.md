@@ -161,18 +161,24 @@ A univariate feature selection step (`SelectKBest` with ANOVA F-value ranking) i
 
 ### 4.4 Frozen Random Forest Classifier
 The downstream classifier is an ensemble Random Forest model trained on the ADHD-200 benchmark:
-- **Model Type:** Scikit-learn `RandomForestClassifier` (100 estimators, Gini impurity criterion).
+- **Model Type:** Scikit-learn `RandomForestClassifier` (50 estimators, `max_depth=3`).
 - **Model Checksum (SHA-256):** `d8eb23eb8c6d25ffc12b2bab515a2a7112daeeb0afa8f4e9eaa499dbe5b5f2ef`
-- **Output:** Predicted class ($0 = \text{Typically Developing Control}, 1 = \text{ADHD}$) and calibrated class probability score.
+- **Output:** Predicted class ($0 = \text{Typically Developing Control}, 1 = \text{ADHD}$) and an uncalibrated class probability score.
 - **Immutability Contract:** The pipeline never refits, retrains, or alters the model weights. The classifier is treated as an immutable inference engine.
 
 ### 4.5 Historical Validation Results & Contextual Interpretation
-Prior exploratory cross-validation experiments conducted across ADHD-200 subsets yielded the following experimental performance metrics:
-- **Within-Site 10-Fold CV:** $67.4\% \pm 4.2\%$ accuracy.
-- **Leave-One-Site-Out (LOSO) Cross-Site Generalization:** $62.1\% \pm 5.8\%$ accuracy.
+The recorded locked-test result ([source](EXISTING_PROJECT_ARCHITECTURE.md)) is on 20 subjects from
+site Peking_2:
+- **Accuracy:** 60% (12 of 20; 95% interval about 39% to 78%).
+- **ROC AUC:** 0.56.
+
+A pre-registered follow-up of the locked pipeline did not meet its success criteria
+([Study 2 report](https://github.com/Priyanshu-Jangra-0007/NEUROADHD/blob/main/docs/study2/STUDY2_REPORT.md)).
+
+This result cannot be distinguished from guessing. Earlier versions quoted 67.4% (10-fold) and 62.1% (leave-one-site-out). No run output supporting them is in this repository, so do not quote them unless the original output is found.
 
 > [!CAUTION]
-> **Academic and Clinical Boundary:** These experimental performance figures represent exploratory academic research results and **do not constitute clinical diagnostic efficacy**. Modest cross-site generalization illustrates the profound challenges posed by inter-site scanner variability and biological heterogeneity in psychiatric neuroimaging.
+> **Academic and Clinical Boundary:** These experimental performance figures represent exploratory academic research results and **do not constitute clinical diagnostic efficacy**. The weak result is consistent with the profound challenges posed by inter-site scanner variability and biological heterogeneity in psychiatric neuroimaging.
 
 ---
 
