@@ -22,19 +22,22 @@
       "role": "anatomical_brain_template",
       "filename": "tpl-MNI152NLin6Asym_res-02_desc-brain_T1w.nii.gz",
       "size_bytes": 428989,
-      "md5": "6071a87fd702e99ffc0347b0b1a1f796"
+      "md5": "6071a87fd702e99ffc0347b0b1a1f796",
+      "sha256": "d61f82b5b17ff0fffb19ddc1566da398cbc7dd335d97e7410f09e9caa0f7b0af"
     },
     {
       "role": "anatomical_head_template",
       "filename": "tpl-MNI152NLin6Asym_res-02_T1w.nii.gz",
       "size_bytes": 1412252,
-      "md5": "b28139dd120e83da003d717b5ef51f42"
+      "md5": "b28139dd120e83da003d717b5ef51f42",
+      "sha256": "2a814da50173599a857d96246dc057d548072bd6dffa499f75724dbad20792b1"
     },
     {
       "role": "brain_mask",
       "filename": "tpl-MNI152NLin6Asym_res-02_desc-brain_mask.nii.gz",
       "size_bytes": 28557,
-      "md5": "0bb024a75b8529860417c57ea806a0e2"
+      "md5": "0bb024a75b8529860417c57ea806a0e2",
+      "sha256": "e4e2b284170271afdafe26ac0997b2af5a0f5ddac35e28a7e796b52e8bc5adb1"
     }
   ],
   "functional_grid": {

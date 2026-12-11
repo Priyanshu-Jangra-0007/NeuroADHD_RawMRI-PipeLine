@@ -27,9 +27,21 @@ PY
 python scripts/verify_templates.py --dir data/templates
 ```
 
-The download commands have not been run by the author of this record, because the download
-host was not reachable. The sizes and MD5 checksums come from the TemplateFlow repository at
-the commit in the manifest. The checker prints each file's SHA-256 once it matches.
+The sizes and MD5 checksums come from the TemplateFlow repository at the commit in the manifest.
+The SHA-256 values come from the project owner's download on 2026-12-10 (templateflow 25.1.2),
+where all three files also matched size and MD5. The checker now requires all of these to match.
+
+## Check registration with these files
+
+```bash
+python scripts/check_template_registration.py --profile full
+python scripts/check_template_registration.py --profile converged
+```
+
+The script moves and bends a copy of the brain template by a known amount, registers it back, and
+reports the overlap (Dice) and correlation before and after. The pass limits (0.95 and 0.90) are
+provisional. A pass shows that the code works with these files. It does not show accuracy on real
+brains.
 
 ## What is not established
 
@@ -38,7 +50,7 @@ the commit in the manifest. The checker prints each file's SHA-256 once it match
   point to FSL's `MNI152_T1_2mm` files. The historical run did not use all defaults (its tissue
   thresholds differ), so its template is likely but unconfirmed.
 - **Identical results:** C-PAC defaulted to ANTs registration; this pipeline uses DIPY.
-- **Pipeline use:** nothing loads these files by default, and registration with them is untested.
+- **Pipeline use:** nothing loads these files by default.
   Synthetic runs still generate their own stand-in template.
 - **Licence:** no LICENSE file was found in the source repository, and the
   [FSL licence](https://fsl.fmrib.ox.ac.uk/fsl/docs/license.html) is free for non-commercial use only.
