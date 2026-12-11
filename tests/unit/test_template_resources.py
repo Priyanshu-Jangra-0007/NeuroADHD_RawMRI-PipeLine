@@ -64,3 +64,13 @@ def test_changed_file_is_rejected(tmp_path):
 def test_wrong_grid_is_rejected(tmp_path):
     _, manifest = _fake_manifest(tmp_path, zoom=3.0)
     assert verify_templates(tmp_path, manifest)["files"][0]["status"] == "GRID_MISMATCH"
+
+
+def test_recorded_files_have_sha256():
+    assert all(len(entry["sha256"]) == 64 for entry in load_template_manifest()["files"])
+
+
+def test_wrong_sha256_is_rejected(tmp_path):
+    _, manifest = _fake_manifest(tmp_path)
+    manifest["files"][0]["sha256"] = "0" * 64
+    assert verify_templates(tmp_path, manifest)["files"][0]["status"] == "CHECKSUM_MISMATCH"

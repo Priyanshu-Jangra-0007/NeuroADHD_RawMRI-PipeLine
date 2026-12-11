@@ -35,6 +35,8 @@ def _check_file(path: Path, entry: Dict[str, Any], grid: Dict[str, Any]) -> Dict
         return {**result, "status": "MISSING"}
     if path.stat().st_size != entry["size_bytes"] or _digest(path, "md5") != entry["md5"]:
         return {**result, "status": "CHECKSUM_MISMATCH"}
+    if "sha256" in entry and _digest(path, "sha256") != entry["sha256"]:
+        return {**result, "status": "CHECKSUM_MISMATCH"}
     image = nib.load(str(path))
     if list(image.shape) != grid["shape"] or not np.allclose(
         image.header.get_zooms()[:3], grid["voxel_size_mm"], atol=1e-3
