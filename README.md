@@ -89,7 +89,7 @@ RAW RESTING-STATE fMRI SCAN (BIDS format: *_bold.nii.gz + *.json)
 - **OS**: macOS Darwin (Apple Silicon ARM64 / M2)
 - **Memory**: 8 GB Physical RAM (Peak memory limit per scan: 2.5 GB)
 - **Disk Space**: 274 GiB available SSD storage
-- **Python**: Python 3.10+ / 3.11+
+- **Python**: Python 3.11 (used by CI and the Docker image; the locked dependencies were tested on 3.11)
 
 ### 4.2 Installation
 
@@ -147,8 +147,8 @@ See [UPLOAD_AND_INTAKE.md](docs/UPLOAD_AND_INTAKE.md) for detailed workflow inst
 
 ### 5.2 Intended Outputs
 - Cleaned ROI timeseries: `roi_CC200.csv` (200 rows $\times$ $T$ columns).
-- Motion & confound metrics: `FD.1D`, `motion_parameters.txt`, `confounds.tsv`.
-- Processing audit report: `processing_manifest.json` with SHA-256 checksums and parameter records.
+- Motion & confound metrics: `framewise_displacement.tsv`, `motion_parameters.tsv`, `confounds.tsv`, `motion_qc_report.json`.
+- Processing audit reports: `output_manifest.json`, `run_manifest.json` and `provenance.json` with SHA-256 checksums and parameter records.
 
 ---
 
@@ -176,12 +176,13 @@ Run the automated test suite with the HMAC integrity key:
 NEUROADHD_HMAC_KEY="local_test_key" pytest tests -q
 ```
 
-**Test Suite Metrics (Measured November 2026, Steps 1–9 Complete):**
-- **Collected:** 523 tests
-- **Passed:** 516 passed
+**Test Suite Metrics (Re-measured December 2026 on Python 3.11, Steps 1–9 Complete):**
+- **Collected:** 672 tests
+- **Passed:** 664 passed
 - **Skipped:** 7 skipped
+- **Expected failures (xfail):** 1
 - **Failed:** 0 failed
-- **Statement Coverage:** 83% across `src/` (`pytest --cov=src`, including `77%` on [`src/validation/authorization_evidence.py`](src/validation/authorization_evidence.py), `84%` on [`src/validation/authorization_gate.py`](src/validation/authorization_gate.py), and `86%` on [`src/preprocessing/defacing.py`](src/preprocessing/defacing.py))
+- **Statement Coverage:** 84% across `src/` (`pytest --cov=src`, including `77%` on [`src/validation/authorization_evidence.py`](src/validation/authorization_evidence.py), `84%` on [`src/validation/authorization_gate.py`](src/validation/authorization_gate.py), and `86%` on [`src/preprocessing/defacing.py`](src/preprocessing/defacing.py))
 
 **Running the model-dependent tests:**
 - **2 skipped model tests** (`test_container_require_model_inference_fails_closed_without_mount`, etc.) require setting `NEUROADHD_MODEL_DIR` pointing to the trusted frozen model directory (e.g. `NeuroADHD_ModelBenchmark/results/final_locked`).

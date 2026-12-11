@@ -602,15 +602,15 @@ def test_real_runner_forced_stage8_failure_reports_honest_prefailure_statuses(
 
     by_stage = {item["stage"]: item for item in payload["stages"]}
     assert payload["status"] == "FAILED"
-    assert "(1/23 passed, 2 skipped)" in payload["badge"]
-    assert payload["stages_verified"] == 1
-    assert payload["stages_passed"] == 1
-    assert payload["stages_skipped"] == 2
+    assert "(2/23 passed, 1 skipped)" in payload["badge"]
+    assert payload["stages_verified"] == 2
+    assert payload["stages_passed"] == 2
+    assert payload["stages_skipped"] == 1
 
-    # Stage 3 applied STC report, Stage 4 skipped SDC report, Stage 7 skipped defacing report
+    # Stage 3 applied STC report, Stage 4 skipped SDC report, Stage 7 Quickshear defacing report
     assert by_stage[3]["status"] == "APPLIED"
     assert by_stage[4]["status"] == "SKIPPED_NO_ASSOCIATED_FIELDMAP"
-    assert by_stage[7]["status"] == "SKIPPED_TOOL_UNAVAILABLE"
+    assert by_stage[7]["status"] == "APPLIED"
 
     # Earlier stages without per-stage reports do not claim PASSED
     for n in (1, 2, 5, 6):

@@ -1591,9 +1591,30 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def _error(self, message: str, status: int = 400) -> None:
         self._send_json({"error": message}, status=status)
 
+    def do_HEAD(self) -> None:
+        # Same routing and checks as GET; the body is discarded.
+        real_wfile = self.wfile
+        self._head_only = True
+        try:
+            self.do_GET()
+        finally:
+            self._head_only = False
+            self.wfile = real_wfile
+
+    _head_only = False
+
+    def end_headers(self) -> None:
+        super().end_headers()
+        if self._head_only:
+            import io
+
+            self.wfile = io.BytesIO()  # headers are sent; discard any body bytes
+
     def do_GET(self) -> None:
         from src.dashboard.service import DashboardDataError
 
+        if not self._host_header_allowed():
+            return
         parsed = urlsplit(self.path)
         route = parsed.path
         try:
@@ -1640,7 +1661,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         return self._send_json(APP.service.get_connectivity(cohort_id, subject_id))
                     if len(parts) == 6 and parts[5] == "timeseries":
                         query = parse_qs(parsed.query)
-                        roi = int(query.get("roi", ["1"])[0])
+                        try:
+                            roi = int(query.get("roi", ["1"])[0])
+                        except ValueError:
+                            return self._error("ROI must be an integer between 1 and 200.", 400)
                         return self._send_json(APP.service.get_timeseries(cohort_id, subject_id, roi))
                     if len(parts) == 7 and parts[5] == "artifact":
                         data, content_type = APP.service.get_artifact(cohort_id, subject_id, parts[6])
@@ -1658,6 +1682,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._error(str(exc), 400)
         except Exception as exc:
             self._error(f"Dashboard request failed: {type(exc).__name__}.", 500)
+
+    def _host_header_allowed(self) -> bool:
+        parsed_host = urlsplit(f"//{self.headers.get('Host', '')}")
+        if parsed_host.hostname not in ("127.0.0.1", "localhost", "::1"):
+            self._error("Dashboard Host header is not allowed.", 403)
+            return False
+        return True
 
     def _local_request_allowed(self) -> bool:
         origin = self.headers.get("Origin")

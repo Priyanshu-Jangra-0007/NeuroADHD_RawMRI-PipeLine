@@ -354,6 +354,7 @@ class TestStep9RealSyntheticPipelineAndReproducibility(unittest.TestCase):
             session_id="ses-1",
             manifest_path=paths_c["synthetic_manifest"],
             allow_real_scans=False,
+            defacing_algorithm="pydeface",
         )
 
     @classmethod
@@ -394,7 +395,8 @@ class TestStep9RealSyntheticPipelineAndReproducibility(unittest.TestCase):
         self.assertEqual(prov["pipeline_stages_total"], 23)
         self.assertEqual(prov["slice_timing_correction"]["status"], "APPLIED")
         self.assertEqual(prov["susceptibility_distortion_correction"]["status"], "APPLIED_DIRECT_FIELDMAP")
-        self.assertEqual(prov["defacing"]["status"], "SKIPPED_TOOL_UNAVAILABLE")
+        # Default "auto" now falls back to pure-Python Quickshear when pydeface is not installed
+        self.assertEqual(prov["defacing"]["status"], "APPLIED")
         self.assertEqual(prov["validation_gates"]["gate5_roi_coverage"]["n_rois"], 200)
         self.assertEqual(prov["validation_gates"]["gate6_feature_schema_conformance"]["n_features"], 19900)
 

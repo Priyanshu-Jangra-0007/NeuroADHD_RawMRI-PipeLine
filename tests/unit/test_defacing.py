@@ -586,6 +586,7 @@ def test_run_poc_v2_23stage_defacing_applied_vs_skipped_and_strict_fail(tmp_path
                 subject_id="sub-synthetic610",
                 session_id="ses-1",
                 manifest_path=ds["synthetic_manifest"],
+                defacing_algorithm="pydeface",
             )
         prov_skip = res_skip["provenance"]
         assert prov_skip["pipeline_stages_total"] == 23
@@ -618,6 +619,7 @@ def test_run_poc_v2_23stage_defacing_applied_vs_skipped_and_strict_fail(tmp_path
                     session_id="ses-1",
                     manifest_path=ds["synthetic_manifest"],
                     strict_defacing=True,
+                    defacing_algorithm="pydeface",
                 )
         assert len(list((tmp_path / "out_strict_fail" / "sub-synthetic610").glob("failed_run_*"))) == 1
 
