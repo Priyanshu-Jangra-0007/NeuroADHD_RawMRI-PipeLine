@@ -177,7 +177,7 @@ NEUROADHD_HMAC_KEY="local_test_key" pytest tests -q
 ```
 
 **Test Suite Metrics (Re-measured December 2026 on Python 3.11, Steps 1–9 Complete):**
-- **Collected:** 673 tests
+- **Collected:** 689 tests
 - **Passed:** 675 passed
 - **Skipped:** 13 skipped (5 need Docker, 6 drift tests need `NEUROADHD_MODEL_REPO`, 2 need `NEUROADHD_MODEL_DIR`)
 - **Expected failures (xfail):** 1
