@@ -33,6 +33,10 @@ async function api(url, options = {}) {
   if (typeof fetch !== "function") {
     throw new Error("Backend not connected");
   }
+  const method = String(options.method || "GET").toUpperCase();
+  if (method !== "GET" && method !== "HEAD" && state.health?.demo_mode) {
+    throw new Error("Demo website: running the pipeline and uploads are disabled. Run the dashboard locally to use them.");
+  }
   const response = await fetch(url, { cache: "no-store", ...options });
   const contentType = response.headers?.get("content-type") || "";
   if (contentType.includes("application/json")) {
@@ -241,7 +245,13 @@ function setOnlineState(health) {
   const safePolicy =
     health.real_data_authorized === false && health.execution_policy === "STRICTLY_SYNTHETIC_ONLY";
 
-  if (safePolicy) {
+  if (safePolicy && health.demo_mode === true) {
+    if ($("demoBanner")) $("demoBanner").classList.remove("is-hidden");
+    if ($("serverStatus")) $("serverStatus").textContent = "DEMO (saved synthetic results)";
+    if ($("modeTitle")) $("modeTitle").textContent = "Demo: Synthetic Only";
+    if ($("modeSub")) $("modeSub").textContent = "Real-data gate locked";
+    if ($("btnRunPipeline")) $("btnRunPipeline").disabled = true;
+  } else if (safePolicy) {
     if ($("serverStatus")) $("serverStatus").textContent = `${health.status || "READY"} (127.0.0.1)`;
     if ($("modeTitle")) $("modeTitle").textContent = "Synthetic Mode Only";
     if ($("modeSub")) $("modeSub").textContent = "Real-data gate locked";
@@ -880,7 +890,7 @@ async function startRun(event) {
     showToast(error.message);
   } finally {
     if (button) {
-      button.disabled = !state.backendConnected;
+      button.disabled = !state.backendConnected || Boolean(state.health?.demo_mode);
       button.innerHTML = '<span>▶</span> Run Synthetic Pipeline';
     }
   }
@@ -1650,7 +1660,7 @@ async function init() {
       refreshStagedSessions(),
     ]);
     if (state.refreshTimer) clearInterval(state.refreshTimer);
-    if (typeof setInterval === "function") {
+    if (typeof setInterval === "function" && !health.demo_mode) {
       state.refreshTimer = setInterval(refreshRuns, 3000);
       if (state.refreshTimer && typeof state.refreshTimer.unref === "function") {
         state.refreshTimer.unref();
