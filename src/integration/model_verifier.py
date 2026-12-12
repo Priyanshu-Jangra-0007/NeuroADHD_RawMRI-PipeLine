@@ -9,6 +9,8 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 import joblib
 import numpy as np
 
+from src.features.connectivity import FISHER_EPSILON
+
 # Authoritative cryptographic checksums for frozen benchmark artifacts
 FROZEN_PREPROCESSING_PIPELINE_SHA256 = (
     "228d3f0180e4855d49fd732327ab1fc4f255beb7bea43dd4fd1db3064aa86249"
@@ -18,6 +20,13 @@ FROZEN_CLASSIFIER_SHA256 = (
 )
 
 EXPECTED_STEP_NAMES = ["imputer", "variance", "scaler", "select"]
+
+# Degenerate-scan guard. These values MUST stay identical to the NEUROADHD model repo
+# (NeuroADHD/src/inference/predict_subject.py); tests/integration/test_model_repo_drift.py enforces it.
+# Scans where all ROIs share one signal (common drift, rank-1 export) give |r| ~ 1 on every edge, and the
+# frozen model scores them as strongly ADHD (0.81), so they must be refused rather than scored.
+MAX_SATURATED_EDGE_FRACTION = 0.01
+MAX_MEDIAN_ABS_CORR = 0.95
 
 # The exact 100 deterministic feature indices selected by SelectKBest(f_classif, k=100)
 EXPECTED_SELECTED_FEATURE_INDICES: List[int] = [
@@ -171,6 +180,24 @@ def verify_and_load_frozen_model(
     return pipeline, model
 
 
+def check_degenerate_scan(z_vector: np.ndarray) -> Optional[str]:
+    """Return a human-readable reason if the Fisher-z vector looks like a degenerate scan, else None.
+
+    Works on the Fisher-z vector (r = tanh(z)); equivalent to the model repo's check on raw correlations.
+    """
+    r = np.abs(np.tanh(np.asarray(z_vector, dtype=np.float64)))
+    # connectivity.py clips r to +/-(1 - FISHER_EPSILON); a small tolerance catches the clipped edges.
+    saturated = float(np.mean(r >= 1.0 - FISHER_EPSILON - 1e-9))
+    median_abs = float(np.median(r))
+    if saturated > MAX_SATURATED_EDGE_FRACTION or median_abs > MAX_MEDIAN_ABS_CORR:
+        return (
+            "Input scan is degenerate: ROI time series are almost perfectly correlated "
+            f"({saturated:.1%} of edges saturated, median |r|={median_abs:.3f}). "
+            "Check preprocessing/export of this scan."
+        )
+    return None
+
+
 def run_frozen_inference(
     z_vector: np.ndarray,
     pipeline: Any,
@@ -196,6 +223,9 @@ def run_frozen_inference(
         raise ValueError(f"Expected z_vector of shape (19900,), got {getattr(z_vector, 'shape', type(z_vector))}")
     if not np.all(np.isfinite(z_vector)):
         raise ValueError("Input z_vector contains non-finite values (NaN/Inf).")
+    degenerate = check_degenerate_scan(z_vector)
+    if degenerate:
+        raise ValueError(degenerate)
 
     # Ingest as 2D NumPy array (1, 19900) without fitting
     X_raw = z_vector.reshape(1, -1)

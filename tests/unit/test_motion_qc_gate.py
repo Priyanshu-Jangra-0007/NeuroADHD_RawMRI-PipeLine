@@ -170,6 +170,10 @@ assert.strictEqual(els.probAdhd.textContent, "Blocked");
 assert.strictEqual(els.probCtrl.textContent, "Blocked");
 assert.ok(els.modelOutput.innerHTML.includes("&lt;b&gt;high motion"));
 assert.ok(els.modelOutput.innerHTML.includes("REJECTED_MOTION"));
+app.renderModel({ status: "BLOCKED_DEGENERATE_SCAN", block_reason: "<i>degenerate</i>",
+                  adhd_probability: null, control_probability: null, motion_qc: qc });
+assert.strictEqual(els.probAdhd.textContent, "Blocked");
+assert.ok(els.modelOutput.innerHTML.includes("&lt;i&gt;degenerate"));
 app.renderModel({ status: "SUCCESS", adhd_probability: 0.3, control_probability: 0.7,
                   motion_qc: { ...qc, verdict: "WARN", pipeline_status: "WARN" } });
 assert.strictEqual(els.probAdhd.textContent, "30.0%");

@@ -314,13 +314,14 @@ function renderModel(prediction) {
   const ctrlEl = $("probCtrl");
   const detailEl = $("modelOutput");
 
-  if (prediction && prediction.status === "BLOCKED_MOTION_QC") {
-    if (statusEl) statusEl.textContent = "Prediction blocked by motion QC";
+  if (prediction && typeof prediction.status === "string" && prediction.status.startsWith("BLOCKED_")) {
+    const degenerate = prediction.status === "BLOCKED_DEGENERATE_SCAN";
+    if (statusEl) statusEl.textContent = degenerate ? "Prediction blocked: degenerate scan" : "Prediction blocked by motion QC";
     if (adhdEl) adhdEl.textContent = "Blocked";
     if (ctrlEl) ctrlEl.textContent = "Blocked";
     if (detailEl) {
       detailEl.innerHTML = `
-        <div class="model-synthetic-notice">${escapeHtml(prediction.block_reason || "Motion QC did not allow inference.")}</div>
+        <div class="model-synthetic-notice">${escapeHtml(prediction.block_reason || "Inference was not allowed for this scan.")}</div>
         <div class="model-disclaimer">${escapeHtml(motionQcSummary(prediction.motion_qc))}</div>`;
     }
     return;
