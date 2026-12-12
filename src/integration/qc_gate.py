@@ -1,4 +1,6 @@
-"""Motion QC gate for frozen model inference (Step 8, gating part only).
+"""QC gate for frozen model inference (Step 8, gating part only).
+
+Inference is also refused for degenerate scans (see ``check_degenerate_scan``).
 
 Inference runs only when motion QC ``pipeline_status`` is ``PASSED`` or ``WARN``.
 Any other or missing status blocks it. Scrubbed frames are not yet censored from
@@ -10,10 +12,11 @@ from typing import Any, Dict, Mapping
 
 import numpy as np
 
-from src.integration.model_verifier import run_frozen_inference
+from src.integration.model_verifier import check_degenerate_scan, run_frozen_inference
 
 INFERENCE_ALLOWED_STATUSES = ("PASSED", "WARN")
 BLOCKED_STATUS = "BLOCKED_MOTION_QC"
+BLOCKED_DEGENERATE_STATUS = "BLOCKED_DEGENERATE_SCAN"
 
 _QC_FIELDS = (
     "verdict",
@@ -69,6 +72,20 @@ def run_qc_gated_inference(
             "adhd_probability": None,
             "control_probability": None,
             "block_reason": report.get("reason") or "Motion QC result is missing or unrecognised.",
+            "motion_qc": motion_qc,
+        }
+
+    degenerate = check_degenerate_scan(z_vector)
+    if degenerate:
+        return {
+            "status": BLOCKED_DEGENERATE_STATUS,
+            "evaluation_mode": "SYNTHETIC_DEMONSTRATION_ONLY",
+            "diagnostic_disclaimer": "SYNTHETIC_DEMONSTRATION_ONLY: Not approved or validated for clinical diagnostic use.",
+            "predicted_class": None,
+            "class_label": None,
+            "adhd_probability": None,
+            "control_probability": None,
+            "block_reason": degenerate,
             "motion_qc": motion_qc,
         }
 

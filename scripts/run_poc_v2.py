@@ -1706,14 +1706,14 @@ def run_poc_v2_pipeline(
         # Downstream ML Model Inference (optional by default, mandatory when require_model_inference=True)
         if frozen_pipe is not None and frozen_clf is not None:
             print("\n[Downstream ML Integration] Executing zero-refit frozen model inference...")
-            from src.integration.qc_gate import BLOCKED_STATUS, run_qc_gated_inference
+            from src.integration.qc_gate import run_qc_gated_inference
             pred_res = run_qc_gated_inference(motion_qc_report, z_vector, frozen_pipe, frozen_clf)
             pred_json_path = sub_out_dir / "model_prediction.json"
             with open(pred_json_path, "w", encoding="utf-8") as f:
                 json.dump(pred_res, f, indent=2)
             model_prediction_path = pred_json_path
-            if pred_res["status"] == BLOCKED_STATUS:
-                print(f"  -> Prediction BLOCKED by motion QC: {pred_res['block_reason']}")
+            if pred_res["status"].startswith("BLOCKED_"):
+                print(f"  -> Prediction BLOCKED ({pred_res['status']}): {pred_res['block_reason']}")
             else:
                 print(f"  -> Frozen Model Prediction: {pred_res['class_label']} (ADHD: {pred_res['adhd_probability']:.4f}, Control: {pred_res['control_probability']:.4f})")
 

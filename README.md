@@ -178,11 +178,27 @@ NEUROADHD_HMAC_KEY="local_test_key" pytest tests -q
 
 **Test Suite Metrics (Re-measured December 2026 on Python 3.11, Steps 1–9 Complete):**
 - **Collected:** 673 tests
-- **Passed:** 665 passed
-- **Skipped:** 7 skipped
+- **Passed:** 675 passed
+- **Skipped:** 13 skipped (5 need Docker, 6 drift tests need `NEUROADHD_MODEL_REPO`, 2 need `NEUROADHD_MODEL_DIR`)
 - **Expected failures (xfail):** 1
 - **Failed:** 0 failed
 - **Statement Coverage:** 84% across `src/` (`pytest --cov=src`, including `77%` on [`src/validation/authorization_evidence.py`](src/validation/authorization_evidence.py), `84%` on [`src/validation/authorization_gate.py`](src/validation/authorization_gate.py), and `86%` on [`src/preprocessing/defacing.py`](src/preprocessing/defacing.py))
+
+### 6.3 Using the Frozen NEUROADHD Model (mounted, never bundled)
+
+The classifier lives in a separate repository, [NEUROADHD](https://github.com/Priyanshu-Jangra-0007/NEUROADHD). This pipeline never contains or retrains it. Mount the folder `NeuroADHD_ModelBenchmark/results/final_locked` of that repo and point `NEUROADHD_MODEL_DIR` at it:
+
+```bash
+export NEUROADHD_MODEL_DIR=/path/to/NEUROADHD/NeuroADHD_ModelBenchmark/results/final_locked
+python scripts/run_poc_v2.py ... --require-model-inference        # or pass --model-dir
+./scripts/docker_run_synthetic.sh outputs/docker_out --require-model-inference   # mounts it read-only
+```
+
+On every load the pipeline refuses to continue unless both files match the pinned SHA-256 hashes in `src/integration/model_verifier.py`, are not symlinks, and have the expected structure (4 steps, 100 selected features, 50-tree classifier). Inference is also blocked, and no score is written, when:
+- motion QC does not allow it (`BLOCKED_MOTION_QC`), or
+- the scan is degenerate, i.e. all ROIs are almost perfectly correlated (`BLOCKED_DEGENERATE_SCAN`). The thresholds match the model repo; the frozen model scores such scans as strongly ADHD (0.81), which would be meaningless.
+
+`tests/integration/test_model_repo_drift.py` fails if the Fisher-z feature code, feature order, guard thresholds or scores ever diverge from the model repo. Run it locally with `NEUROADHD_MODEL_REPO=/path/to/NEUROADHD` (add `NEUROADHD_MODEL_DIR` for the score comparison). CI checks out the model repo at a pinned commit and runs it on every push; bump that commit in `.github/workflows/ci.yml` only after reviewing the model repo change.
 
 **Running the model-dependent tests:**
 - **2 skipped model tests** (`test_container_require_model_inference_fails_closed_without_mount`, etc.) require setting `NEUROADHD_MODEL_DIR` pointing to the trusted frozen model directory (e.g. `NeuroADHD_ModelBenchmark/results/final_locked`).
