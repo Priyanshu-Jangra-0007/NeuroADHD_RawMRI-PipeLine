@@ -212,9 +212,13 @@ class TestContainerModelIntegration(unittest.TestCase):
         self.assertEqual(pipe_sha_before, FROZEN_PREPROCESSING_PIPELINE_SHA256)
         self.assertEqual(model_sha_before, FROZEN_CLASSIFIER_SHA256)
 
-        with tempfile.TemporaryDirectory() as out_tmpdir:
+        # The container runs as an unprivileged user, so the bind-mounted output directory must be writable by
+        # it (same convention as the sibling tests). Files it creates are owned by that user, so tolerate
+        # cleanup errors when the host-side temp directory is removed.
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as out_tmpdir:
             out_path = Path(out_tmpdir) / "test_docker_out"
             out_path.mkdir(parents=True, exist_ok=True)
+            out_path.chmod(0o777)
 
             # Execute container runner via docker_run_synthetic.sh
             env = os.environ.copy()
