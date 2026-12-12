@@ -1,0 +1,1 @@
+{"application":"NeuroADHD Research Dashboard","status":"READY","execution_policy":"STRICTLY_SYNTHETIC_ONLY","real_data_authorized":false,"authorization_state":"NOT_AUTHORIZED","pending_authorization_items":23,"pipeline":"Existing 23-stage synthetic MRI pipeline","pipeline_stages_total":23,"output_root":"outputs/dashboard_cohorts","model_dir_available":false,"demo_mode":true}

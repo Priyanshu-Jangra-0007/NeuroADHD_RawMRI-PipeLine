@@ -1,5 +1,93 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "outputDirectory": "frontend",
-  "cleanUrls": true
+  "cleanUrls": true,
+  "rewrites": [
+    {
+      "source": "/api/health",
+      "destination": "/demo/health.json"
+    },
+    {
+      "source": "/api/authorization",
+      "destination": "/demo/authorization.json"
+    },
+    {
+      "source": "/api/authorization/readiness",
+      "destination": "/demo/authorization_readiness.json"
+    },
+    {
+      "source": "/api/pilot/readiness",
+      "destination": "/demo/pilot_readiness.json"
+    },
+    {
+      "source": "/api/pilot/status",
+      "destination": "/demo/pilot_readiness.json"
+    },
+    {
+      "source": "/api/pipeline/verification",
+      "destination": "/demo/pipeline_verification.json"
+    },
+    {
+      "source": "/api/intake/sessions",
+      "destination": "/demo/intake_sessions.json"
+    },
+    {
+      "source": "/api/runs",
+      "destination": "/demo/runs.json"
+    },
+    {
+      "source": "/api/runs/:id/process",
+      "destination": "/demo/process.json"
+    },
+    {
+      "source": "/api/runs/:id/log",
+      "destination": "/demo/log.json"
+    },
+    {
+      "source": "/api/runs/:id/subjects/:sid/connectivity",
+      "destination": "/demo/connectivity.json"
+    },
+    {
+      "source": "/api/runs/:id/subjects/:sid/timeseries",
+      "destination": "/demo/timeseries/:roi.json",
+      "has": [
+        {
+          "type": "query",
+          "key": "roi",
+          "value": "(?<roi>[0-9]+)"
+        }
+      ]
+    },
+    {
+      "source": "/api/runs/:id/subjects/:sid/artifact/:name",
+      "destination": "/demo/artifacts/:name"
+    },
+    {
+      "source": "/api/runs/:id/subjects/:sid",
+      "destination": "/demo/subject.json"
+    },
+    {
+      "source": "/api/runs/:id",
+      "destination": "/demo/run.json"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        }
+      ]
+    }
+  ]
 }
