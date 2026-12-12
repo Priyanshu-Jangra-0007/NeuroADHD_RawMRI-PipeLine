@@ -251,6 +251,13 @@ function setOnlineState(health) {
     if ($("modeTitle")) $("modeTitle").textContent = "Demo: Synthetic Only";
     if ($("modeSub")) $("modeSub").textContent = "Real-data gate locked";
     if ($("btnRunPipeline")) $("btnRunPipeline").disabled = true;
+    for (const id of [
+      "uploadZipButton", "uploadFilesButton", "uploadReportsButton", "resumeSessionButton",
+      "convertDicomButton", "inspectDicomAgainButton", "runUploadButton",
+      "sessionZipInput", "scanFilesInput", "reportFilesInput",
+    ]) {
+      if ($(id)) $(id).disabled = true;
+    }
   } else if (safePolicy) {
     if ($("serverStatus")) $("serverStatus").textContent = `${health.status || "READY"} (127.0.0.1)`;
     if ($("modeTitle")) $("modeTitle").textContent = "Synthetic Mode Only";
@@ -396,8 +403,13 @@ function drawMultipleTimeseries(canvas, seriesList, emptyMessage = "No ROI time 
   }
 
   const dpr = (typeof window !== "undefined" && window.devicePixelRatio) || 1;
-  const width = canvas.clientWidth || canvas.width || 520;
-  const height = Number(canvas.getAttribute?.("height")) || canvas.height || 160;
+  // Remember the original CSS-pixel size once. Setting canvas.width/height below also rewrites the
+  // width/height attributes, so reading them back on the next draw would multiply the size by dpr every time.
+  const dataset = canvas.dataset || {};
+  if (!dataset.baseWidth) dataset.baseWidth = String(Number(canvas.getAttribute?.("width")) || canvas.width || 520);
+  if (!dataset.baseHeight) dataset.baseHeight = String(Number(canvas.getAttribute?.("height")) || canvas.height || 160);
+  const width = canvas.clientWidth || Number(dataset.baseWidth);
+  const height = Number(dataset.baseHeight);
   canvas.width = width * dpr;
   canvas.height = height * dpr;
   const ctx = canvas.getContext("2d");
@@ -557,9 +569,11 @@ async function handleHeatmapClick(event) {
 async function loadTimeseries(roiOverride = null) {
   if (!state.selectedRunId || !state.selectedSubjectId) return;
   const roi = Number(roiOverride ?? $("roiSelect")?.value ?? 1);
+  const token = (state.timeseriesToken = (state.timeseriesToken || 0) + 1);
   const data = await api(
     `/api/runs/${encodeURIComponent(state.selectedRunId)}/subjects/${encodeURIComponent(state.selectedSubjectId)}/timeseries?roi=${roi}`
   );
+  if (token !== state.timeseriesToken) return; // a newer ROI click superseded this response
   const pad = (n) => String(n).padStart(3, "0");
   if ($("inspectPairText") && !state.selectedRois.roiB) {
     $("inspectPairText").textContent = `Selected: ROI_${pad(roi)}`;
@@ -580,10 +594,12 @@ async function loadTimeseriesPair(roiA, roiB) {
   if (roiA === roiB || !roiB) {
     return loadTimeseries(roiA);
   }
+  const token = (state.timeseriesToken = (state.timeseriesToken || 0) + 1);
   const [dataA, dataB] = await Promise.all([
     api(`${base}?roi=${roiA}`),
     api(`${base}?roi=${roiB}`),
   ]);
+  if (token !== state.timeseriesToken) return; // a newer ROI click superseded this response
   drawMultipleTimeseries($("timeseriesCanvas"), [
     { roi: roiA, values: dataA.values || [], color: "#0879aa", label: `ROI_${pad(roiA)}` },
     { roi: roiB, values: dataB.values || [], color: "#087f8e", label: `ROI_${pad(roiB)}` },
@@ -1701,6 +1717,7 @@ if (typeof module !== "undefined" && module.exports) {
     describeUploadRun,
     clearSubjectView,
     clearConnectomeAndTimeseries,
+    drawMultipleTimeseries,
     handleHeatmapHover,
     handleHeatmapClick,
     loadConnectivity,
