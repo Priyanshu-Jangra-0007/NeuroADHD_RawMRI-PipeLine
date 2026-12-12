@@ -9,6 +9,7 @@ Validates:
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -61,6 +62,17 @@ def get_authentic_model_dir() -> Path | None:
     if pipe_file.is_file() and model_file.is_file():
         return p
     return None
+
+
+@contextlib.contextmanager
+def _container_output_tmpdir():
+    """Temp dir for container output. Files written by the container's unprivileged user cannot be removed
+    by the host user, so a plain TemporaryDirectory cleanup would raise PermissionError after the test passed."""
+    path = tempfile.mkdtemp()
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path, ignore_errors=True)
 
 
 class TestContainerModelIntegration(unittest.TestCase):
@@ -213,9 +225,8 @@ class TestContainerModelIntegration(unittest.TestCase):
         self.assertEqual(model_sha_before, FROZEN_CLASSIFIER_SHA256)
 
         # The container runs as an unprivileged user, so the bind-mounted output directory must be writable by
-        # it (same convention as the sibling tests). Files it creates are owned by that user, so tolerate
-        # cleanup errors when the host-side temp directory is removed.
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as out_tmpdir:
+        # it (same convention as the sibling tests).
+        with _container_output_tmpdir() as out_tmpdir:
             out_path = Path(out_tmpdir) / "test_docker_out"
             out_path.mkdir(parents=True, exist_ok=True)
             out_path.chmod(0o777)
