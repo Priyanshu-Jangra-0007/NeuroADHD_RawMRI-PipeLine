@@ -177,8 +177,8 @@ NEUROADHD_HMAC_KEY="local_test_key" pytest tests -q
 ```
 
 **Test Suite Metrics (Re-measured December 2026 on Python 3.11, Steps 1–9 Complete):**
-- **Collected:** 689 tests
-- **Passed:** 675 passed
+- **Collected:** 690 tests
+- **Passed:** 676 passed
 - **Skipped:** 13 skipped (5 need Docker, 6 drift tests need `NEUROADHD_MODEL_REPO`, 2 need `NEUROADHD_MODEL_DIR`)
 - **Expected failures (xfail):** 1
 - **Failed:** 0 failed
@@ -197,6 +197,8 @@ python scripts/run_poc_v2.py ... --require-model-inference        # or pass --mo
 On every load the pipeline refuses to continue unless both files match the pinned SHA-256 hashes in `src/integration/model_verifier.py`, are not symlinks, and have the expected structure (4 steps, 100 selected features, 50-tree classifier). Inference is also blocked, and no score is written, when:
 - motion QC does not allow it (`BLOCKED_MOTION_QC`), or
 - the scan is degenerate, i.e. all ROIs are almost perfectly correlated (`BLOCKED_DEGENERATE_SCAN`). The thresholds match the model repo; the frozen model scores such scans as strongly ADHD (0.81), which would be meaningless.
+
+`docker_run_synthetic.sh` runs the container as your own user (not root), so any output folder you can write to works and the results are owned by you. When run as root it keeps the image's unprivileged user, and the output folder must be writable by it.
 
 `tests/integration/test_model_repo_drift.py` fails if the Fisher-z feature code, feature order, guard thresholds or scores ever diverge from the model repo. Run it locally with `NEUROADHD_MODEL_REPO=/path/to/NEUROADHD` (add `NEUROADHD_MODEL_DIR` for the score comparison). CI checks out the model repo at a pinned commit and runs it on every push; bump that commit in `.github/workflows/ci.yml` only after reviewing the model repo change.
 
