@@ -224,12 +224,11 @@ class TestContainerModelIntegration(unittest.TestCase):
         self.assertEqual(pipe_sha_before, FROZEN_PREPROCESSING_PIPELINE_SHA256)
         self.assertEqual(model_sha_before, FROZEN_CLASSIFIER_SHA256)
 
-        # The container runs as an unprivileged user, so the bind-mounted output directory must be writable by
-        # it (same convention as the sibling tests).
+        # Deliberately a default-permission directory (no chmod): docker_run_synthetic.sh must run the container
+        # as the calling user so this works the way it does for a real user.
         with _container_output_tmpdir() as out_tmpdir:
             out_path = Path(out_tmpdir) / "test_docker_out"
             out_path.mkdir(parents=True, exist_ok=True)
-            out_path.chmod(0o777)
 
             # Execute container runner via docker_run_synthetic.sh
             env = os.environ.copy()

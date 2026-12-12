@@ -98,11 +98,27 @@ fi
 
 mkdir -p "${OUTPUT_DIR}"
 
+# Run the container as the calling user so it can write to the bind-mounted output directory (which the
+# image's fixed "neuro" user cannot) and so the outputs end up owned by the caller. Not done for root, to
+# avoid running the container as root; in that case the image's unprivileged user is kept and
+# ${OUTPUT_DIR} must be writable by it.
+CONTAINER_USER_ARGS=()
+if [[ "$(id -u)" != "0" ]]; then
+    CONTAINER_USER_ARGS=(
+        --user "$(id -u):$(id -g)"
+        -e HOME=/tmp
+        -e MPLCONFIGDIR=/tmp/matplotlib-runtime
+    )
+else
+    echo "WARNING: running as root; keeping the image's unprivileged user. Make ${OUTPUT_DIR} writable by it." >&2
+fi
+
 # Execute container with hard memory limit and read-only atlas/model mounts
 docker run --rm \
     --name neuro_adhd_synthetic_deploy_$$ \
     --memory=2560m \
     --memory-swap=2560m \
+    "${CONTAINER_USER_ARGS[@]}" \
     -e NEUROADHD_HMAC_KEY="${NEUROADHD_HMAC_KEY}" \
     "${MODEL_MOUNT_ARGS[@]}" \
     -v "${ATLAS_DIR}:/opt/neuro_adhd/data/atlases:ro" \
