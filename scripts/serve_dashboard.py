@@ -74,7 +74,9 @@ _PASS_STATUSES = PASS_STATUSES
 
 def is_stage_pass_status(status: Any) -> bool:
     """Return True only for explicit pass statuses (never SKIPPED_* or COMPLETED_BEFORE_FAILURE)."""
-    return str(status or "") in PASS_STATUSES
+    st = str(status or "")
+    # Applied distortion-correction methods report APPLIED_<METHOD> (e.g. APPLIED_DIRECT_FIELDMAP).
+    return st in PASS_STATUSES or st.startswith("APPLIED_")
 
 
 def is_stage_skipped_status(status: Any) -> bool:
