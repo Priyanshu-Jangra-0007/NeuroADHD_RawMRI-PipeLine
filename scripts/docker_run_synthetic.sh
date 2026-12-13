@@ -118,9 +118,9 @@ docker run --rm \
     --name neuro_adhd_synthetic_deploy_$$ \
     --memory=2560m \
     --memory-swap=2560m \
-    "${CONTAINER_USER_ARGS[@]}" \
+    ${CONTAINER_USER_ARGS[@]+"${CONTAINER_USER_ARGS[@]}"} \
     -e NEUROADHD_HMAC_KEY="${NEUROADHD_HMAC_KEY}" \
-    "${MODEL_MOUNT_ARGS[@]}" \
+    ${MODEL_MOUNT_ARGS[@]+"${MODEL_MOUNT_ARGS[@]}"} \
     -v "${ATLAS_DIR}:/opt/neuro_adhd/data/atlases:ro" \
     -v "${OUTPUT_DIR}:/opt/neuro_adhd/outputs:rw" \
     "${IMAGE_NAME}" \
@@ -128,7 +128,7 @@ docker run --rm \
     --atlas-mode canonical \
     --enforce-container-memory \
     --output-dir /opt/neuro_adhd/outputs \
-    "${RUNNER_MODEL_ARGS[@]}"
+    ${RUNNER_MODEL_ARGS[@]+"${RUNNER_MODEL_ARGS[@]}"}
 
 echo "==========================================================================="
 echo "Container execution completed successfully."
