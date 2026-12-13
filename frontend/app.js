@@ -250,7 +250,10 @@ function setOnlineState(health) {
     if ($("serverStatus")) $("serverStatus").textContent = "DEMO (saved synthetic results)";
     if ($("modeTitle")) $("modeTitle").textContent = "Demo: Synthetic Only";
     if ($("modeSub")) $("modeSub").textContent = "Real-data gate locked";
-    if ($("btnRunPipeline")) $("btnRunPipeline").disabled = true;
+    if ($("btnRunPipeline")) {
+      $("btnRunPipeline").disabled = true;
+      $("btnRunPipeline").title = "Disabled on the public demo: the Python pipeline cannot run on static hosting.";
+    }
     for (const id of [
       "uploadZipButton", "uploadFilesButton", "uploadReportsButton", "resumeSessionButton",
       "convertDicomButton", "inspectDicomAgainButton", "runUploadButton",
@@ -272,7 +275,10 @@ function setOnlineState(health) {
   }
 
   if ($("modelInference")) $("modelInference").disabled = !health.model_dir_available;
-  if ($("modelAvailability")) {
+  if ($("modelAvailability") && health.demo_mode === true) {
+    $("modelAvailability").textContent =
+      "Not available on this public demo: the frozen model files are private and need the Python server. Run the dashboard locally with the model folder to use the classifier.";
+  } else if ($("modelAvailability")) {
     $("modelAvailability").textContent = health.model_dir_available
       ? "Trusted frozen model mount detected. Outputs apply to synthetic data only."
       : "No frozen model mount configured. Runs compute MRI & connectivity outputs without classifier inference.";
@@ -1040,7 +1046,7 @@ async function refreshPipelineVerification() {
     const data = await api("/api/pipeline/verification");
     const stages = Array.isArray(data.stages) ? data.stages : [];
     const totalStages = data.stages_total ?? 23;
-    const isPassStatus = (st) => st === "VERIFIED" || st === "PASSED" || st === "APPLIED" || st === "COMPLETE";
+    const isPassStatus = (st) => st === "VERIFIED" || st === "PASSED" || st === "APPLIED" || st === "COMPLETE" || String(st).startsWith("APPLIED_");
     const isFailStatus = (st) => st === "FAILED" || String(st).startsWith("FAILED_") || String(st).startsWith("REJECTED_");
     const isWarnStatus = (st) => st === "WARN" || String(st).startsWith("WARN_");
     const isIncompleteStatus = (st) => st === "INCOMPLETE" || String(st).startsWith("INCOMPLETE_");

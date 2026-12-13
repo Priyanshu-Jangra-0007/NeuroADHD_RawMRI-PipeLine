@@ -369,8 +369,14 @@ def run_synthetic_cohort(
     registration_profile: Optional[str] = None,
     mode: str = "synthetic",
     allow_real_scans: bool = False,
+    synthetic_fieldmap: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Execute a deterministic synthetic cohort sequentially and checkpoint every subject."""
+    """Execute a deterministic synthetic cohort sequentially and checkpoint every subject.
+
+    ``synthetic_fieldmap`` ("direct_hz", "direct_rad_s" or "pepolar") makes the synthetic generator add a
+    BIDS-associated field map (with PhaseEncodingDirection/TotalReadoutTime) to every standard-profile
+    subject, so the susceptibility-distortion stage runs instead of being skipped. Default: no field map.
+    """
     # Authorization is checked first at the cohort boundary before creating files or inspecting data.
     authorization = ResearchAuthorizationGate(base_dir=PROJECT_ROOT)
     authorization.check_execution_allowed(
@@ -397,6 +403,10 @@ def run_synthetic_cohort(
     }
     if cohort_profile != "standard":
         config["cohort_profile"] = cohort_profile
+    if synthetic_fieldmap is not None:
+        if synthetic_fieldmap not in ("direct_hz", "direct_rad_s", "pepolar"):
+            raise ValueError(f"Unsupported synthetic_fieldmap '{synthetic_fieldmap}'.")
+        config["synthetic_fieldmap"] = synthetic_fieldmap
     _validate_config(config)
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -458,6 +468,14 @@ def run_synthetic_cohort(
                 if config["atlas_mode"] == "canonical"
                 else None,
             }
+            if config.get("synthetic_fieldmap") and not is_pilot:
+                gen_kwargs.update(
+                    {
+                        "phase_encoding_direction": "j",
+                        "total_readout_time": 0.05,
+                        "fieldmap_mode": config["synthetic_fieldmap"],
+                    }
+                )
             if is_pilot:
                 profile = PILOT_N6_PROFILES[index]
                 gen_kwargs.update(
@@ -600,6 +618,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--enforce-container-memory", action="store_true")
     parser.add_argument("--resume", action="store_true", help="Resume the cohort recorded in output-dir.")
     parser.add_argument("--continue-on-error", action="store_true")
+    parser.add_argument(
+        "--synthetic-fieldmap",
+        choices=("direct_hz", "direct_rad_s", "pepolar"),
+        default=None,
+        help="Add a synthetic BIDS field map to each subject so the distortion-correction stage runs (default: none).",
+    )
     parser.add_argument("--pilot-profile", action="store_true", help="Execute the 6-slot N=6 synthetic pilot dry-run profile.")
     parser.add_argument(
         "--registration-profile",
@@ -632,6 +656,7 @@ def main() -> int:
             registration_profile=args.registration_profile,
             mode=args.mode,
             allow_real_scans=args.allow_real_scans,
+            synthetic_fieldmap=args.synthetic_fieldmap,
         )
     except Exception as exc:
         print(f"COHORT FAILURE: {type(exc).__name__}: {exc}", file=sys.stderr)
