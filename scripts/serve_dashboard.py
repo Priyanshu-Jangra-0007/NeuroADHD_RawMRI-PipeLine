@@ -717,6 +717,7 @@ class DashboardApplication:
             "stages_executed": resolved["stages_executed"],
             "stages_passed": resolved["stages_passed"],
             "stage_status_source": resolved["source"],
+            "stage_status_created_utc": resolved.get("created_utc"),
             "stages": stages_list,
             "slice_timing": slice_timing_summary,
             "susceptibility_distortion": susceptibility_distortion_summary,
@@ -952,6 +953,7 @@ class DashboardApplication:
                         prefailure_stage_reports.setdefault(st_num, st_val)
                 return {
                     "ref": f"{cohort_id} ({detail.get('status')})",
+                    "created_utc": detail.get("created_utc") or cohort.get("created_utc"),
                     "failed": True,
                     "failing_stages": failing_stages,
                     "prefailure_stage_reports": prefailure_stage_reports,
@@ -982,6 +984,7 @@ class DashboardApplication:
                 }
             return {
                 "ref": cohort_id,
+                "created_utc": detail.get("created_utc") or cohort.get("created_utc"),
                 "failed": False,
                 "failing_stages": [],
                 "provenances": provenances,
@@ -1128,6 +1131,9 @@ class DashboardApplication:
                         run_statuses[stage_num] = "NOT_RUN"
                     elif any(v == "NOT_RUN" for v in vals):
                         run_statuses[stage_num] = "NOT_RUN"
+                    elif any(is_stage_skipped_status(v) for v in vals):
+                        skipped_vals = [v for v in vals if is_stage_skipped_status(v)]
+                        run_statuses[stage_num] = skipped_vals[0]
                     else:
                         run_statuses[stage_num] = vals[-1]
         else:
@@ -1184,11 +1190,21 @@ class DashboardApplication:
 
         motion_qc_details: Dict[str, Any] = {}
         if latest_run is not None and not run_failed and latest_run["provenances"]:
-            last_mqc = latest_run["provenances"][-1].get("motion_qc")
-            if isinstance(last_mqc, dict):
+            verdict_rank = {"REJECT": 3, "INCOMPLETE": 2, "WARN": 1, "PASS": 0}
+            worst_mqc: Optional[Dict[str, Any]] = None
+            worst_rank = -1
+            for prov_entry in latest_run["provenances"]:
+                mqc = prov_entry.get("motion_qc")
+                if not isinstance(mqc, dict):
+                    continue
+                rank = verdict_rank.get(str(mqc.get("verdict") or "").upper(), -1)
+                if worst_mqc is None or rank > worst_rank:
+                    worst_mqc = mqc
+                    worst_rank = rank
+            if worst_mqc is not None:
                 motion_qc_details = {
                     k: v
-                    for k, v in last_mqc.items()
+                    for k, v in worst_mqc.items()
                     if k in {
                         "verdict",
                         "reason",
@@ -1208,6 +1224,7 @@ class DashboardApplication:
         return {
             "stages": stages,
             "source": source_label,
+            "created_utc": latest_run.get("created_utc") if latest_run is not None else None,
             "overall_status": summary["overall_status"],
             "overall_badge": summary["overall_badge"],
             "stages_verified": summary["stages_verified"],

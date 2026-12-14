@@ -482,8 +482,13 @@
               <div class="panel-kicker">ARCHITECTURE ORDER</div>
               <h3>23 Pipeline Stages</h3>
             </div>
-            <span class="panel-badge badge-amber" id="verifBadgeTop">PENDING BACKEND</span>
+            <div class="verif-badges-wrap">
+              <span class="panel-badge badge-amber" id="verifBadgeTop">PENDING BACKEND</span>
+              <span class="panel-badge is-hidden" id="verifMotionQcBadge"></span>
+            </div>
           </div>
+
+          <div class="verif-run-meta is-hidden" id="verifRunMeta"></div>
 
           <div class="stage-mini-list" id="stageListWrap">
             <div class="empty-cell">Backend not connected. Stage verification loads from <code>/api/pipeline/verification</code>.</div>
