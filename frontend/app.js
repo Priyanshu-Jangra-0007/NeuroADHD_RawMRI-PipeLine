@@ -212,6 +212,14 @@ function setOfflineState(reason = "Backend not connected") {
     $("verifBadgeTop").textContent = "BACKEND NOT CONNECTED";
     $("verifBadgeTop").className = "panel-badge badge-amber";
   }
+  if ($("verifMotionQcBadge")) {
+    $("verifMotionQcBadge").textContent = "";
+    $("verifMotionQcBadge").className = "panel-badge is-hidden";
+  }
+  if ($("verifRunMeta")) {
+    $("verifRunMeta").innerHTML = "";
+    $("verifRunMeta").className = "verif-run-meta is-hidden";
+  }
   if ($("stageListWrap")) {
     $("stageListWrap").innerHTML = '<div class="empty-cell">Backend not connected. Stage verification requires the Python dashboard server.</div>';
   }
@@ -1074,10 +1082,56 @@ async function refreshPipelineVerification() {
         $("verifBadgeTop").className = "panel-badge badge-amber";
       }
     }
+    const mqc = data.motion_qc && typeof data.motion_qc === "object" ? data.motion_qc : null;
+    const mqcVerdict = mqc && mqc.verdict ? String(mqc.verdict) : "";
+    const mqcReason = mqc && mqc.reason ? String(mqc.reason) : "";
+    const isSavedRun = typeof data.stage_status_source === "string" && data.stage_status_source.startsWith("run:");
+    const savedRunDate = data.stage_status_created_utc ? fmtDate(data.stage_status_created_utc) : "";
+    if ($("verifMotionQcBadge")) {
+      if (mqcVerdict) {
+        $("verifMotionQcBadge").textContent = `Motion QC: ${mqcVerdict}`;
+        if (mqcVerdict === "REJECT") {
+          $("verifMotionQcBadge").className = "panel-badge badge-red";
+        } else if (mqcVerdict === "PASS") {
+          $("verifMotionQcBadge").className = "panel-badge badge-green";
+        } else {
+          $("verifMotionQcBadge").className = "panel-badge badge-amber";
+        }
+      } else {
+        $("verifMotionQcBadge").textContent = "";
+        $("verifMotionQcBadge").className = "panel-badge is-hidden";
+      }
+    }
+    if ($("verifRunMeta")) {
+      const parts = [];
+      if (isSavedRun) {
+        const datePart = savedRunDate && savedRunDate !== "—" ? ` · ${savedRunDate}` : "";
+        parts.push(`<span class="verif-prev-run">Previous run (${escapeHtml(data.stage_status_source.slice(4))}${escapeHtml(datePart)})</span>`);
+      }
+      if (mqcVerdict) {
+        const cls = mqcVerdict === "REJECT" ? "verif-mqc-reject" : mqcVerdict === "PASS" ? "verif-mqc-pass" : "verif-mqc-warn";
+        const reasonText = mqcReason ? ` — ${escapeHtml(mqcReason)}` : "";
+        parts.push(`<span class="${cls}">Motion QC: ${escapeHtml(mqcVerdict)}${reasonText}</span>`);
+      }
+      if (parts.length > 0) {
+        $("verifRunMeta").innerHTML = parts.join(" ");
+        $("verifRunMeta").className = mqcVerdict === "REJECT" ? "verif-run-meta is-reject" : "verif-run-meta";
+      } else {
+        $("verifRunMeta").innerHTML = "";
+        $("verifRunMeta").className = "verif-run-meta is-hidden";
+      }
+    }
     if ($("verifPipelineStatus")) {
-      const srcSuffix = data.stage_status_source && data.stage_status_source !== "NOT_RUN"
-        ? ` · ${data.stage_status_source}`
-        : "";
+      const srcParts = [];
+      if (isSavedRun) {
+        srcParts.push(savedRunDate && savedRunDate !== "—" ? `Previous run · ${savedRunDate} · ${data.stage_status_source}` : `Previous run · ${data.stage_status_source}`);
+      } else if (data.stage_status_source && data.stage_status_source !== "NOT_RUN") {
+        srcParts.push(data.stage_status_source);
+      }
+      if (mqcVerdict) {
+        srcParts.push(`Motion QC: ${mqcVerdict}`);
+      }
+      const srcSuffix = srcParts.length ? ` · ${srcParts.join(" · ")}` : "";
       $("verifPipelineStatus").textContent = `${derivedStatus} (${verifiedCount}/${totalStages} passed, ${skippedCount} skipped${srcSuffix})`;
     }
     if ($("verifRealDataStatus")) {
