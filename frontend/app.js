@@ -1184,9 +1184,17 @@ async function refreshPipelineVerification() {
       if ($("verifCorrNeg")) $("verifCorrNeg").textContent = corrFallback;
     }
 
+    const fmtSource = (obj) => {
+      if (!obj) return "—";
+      const lbl = obj.source_label || "—";
+      const dt = obj.source_date_utc ? fmtDate(obj.source_date_utc) : "";
+      return dt && dt !== "—" ? `${lbl} · ${dt}` : lbl;
+    };
+
     const stc = data.slice_timing;
     if (stc) {
       if ($("verifStcBadge")) $("verifStcBadge").textContent = stc.badge || data.slice_timing_badge || "STC STATUS";
+      if ($("verifStcSource")) $("verifStcSource").textContent = fmtSource(stc);
       if ($("verifStcStatus")) $("verifStcStatus").textContent = stc.status || "—";
       if ($("verifStcTr")) $("verifStcTr").textContent = stc.tr_seconds == null ? "BIDS-driven" : `${stc.tr_seconds.toFixed(2)} s`;
       if ($("verifStcSliceCount")) $("verifStcSliceCount").textContent = stc.slice_count == null ? "Per-axis NIfTI" : `${stc.slice_count} slices`;
@@ -1215,6 +1223,7 @@ async function refreshPipelineVerification() {
     const sdc = data.susceptibility_distortion;
     if (sdc) {
       if ($("verifSdcBadge")) $("verifSdcBadge").textContent = sdc.badge || data.susceptibility_distortion_badge || "SDC STATUS";
+      if ($("verifSdcSource")) $("verifSdcSource").textContent = fmtSource(sdc);
       if ($("verifSdcStatus")) {
         const stEl = $("verifSdcStatus");
         stEl.textContent = sdc.status || "NOT_ASSESSED";
@@ -1254,6 +1263,7 @@ async function refreshPipelineVerification() {
     const def = data.defacing;
     if (def) {
       if ($("verifDefaceBadge")) $("verifDefaceBadge").textContent = def.badge || data.defacing_badge || "DEFACING STATUS";
+      if ($("verifDefaceSource")) $("verifDefaceSource").textContent = fmtSource(def);
       if ($("verifDefaceStatus")) $("verifDefaceStatus").textContent = def.status || "—";
       if ($("verifDefaceAlgo")) $("verifDefaceAlgo").textContent = def.selected_algorithm || "none";
       if ($("verifDefaceVersion")) {
