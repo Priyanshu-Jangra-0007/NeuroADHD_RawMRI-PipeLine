@@ -424,8 +424,8 @@ global.window = { devicePixelRatio: 1 };
 let mode = "saved_reject";
 const payloads = {
   saved_reject: {
-    status: "VERIFIED",
-    badge: "SYNTHETIC PIPELINE VERIFIED (23/23 passed, 0 skipped)",
+    status: "STAGES_RAN",
+    badge: "STAGES RAN (23/23 passed, 0 skipped) · MOTION QC: REJECT",
     stages_total: 23,
     stages_verified: 23,
     stages_skipped: 0,
@@ -465,7 +465,10 @@ global.fetch = async (url) => {
 const app = require(path.resolve(process.argv[1]));
 (async () => {
   await app.refreshPipelineVerification();
-  assert.strictEqual(els.verifBadgeTop.textContent, "VERIFIED (23/23 passed, 0 skipped)");
+  assert.strictEqual(els.verifBadgeTop.textContent, "STAGES RAN (23/23 passed, 0 skipped) · MOTION QC: REJECT");
+  assert.strictEqual(els.verifBadgeTop.className, "panel-badge badge-amber");
+  assert.strictEqual(els.verificationBadge.textContent, "STAGES RAN (23/23 passed, 0 skipped) · MOTION QC: REJECT");
+  assert.strictEqual(els.verificationBadge.className, "auth-locked-badge");
   assert.strictEqual(els.verifMotionQcBadge.textContent, "Motion QC: REJECT");
   assert.ok(els.verifMotionQcBadge.className.includes("badge-red"));
   assert.ok(els.verifRunMeta.className.includes("is-reject"));

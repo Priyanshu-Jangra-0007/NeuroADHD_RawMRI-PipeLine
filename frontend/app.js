@@ -1067,14 +1067,28 @@ async function refreshPipelineVerification() {
     const hasFailure = data.status === "FAILED" || stages.some((s) => isFailStatus(s.status));
     const anyExecuted = stages.some((s) => s.status && s.status !== "NOT_RUN") || verifiedCount > 0 || skippedCount > 0;
     const allPassOrSkip = stages.length > 0 && stages.every((s) => isPassStatus(s.status) || isSkipStatus(s.status));
-    const derivedStatus = data.status || (hasFailure ? "FAILED" : !anyExecuted ? "NOT_RUN" : allPassOrSkip ? "VERIFIED" : "PARTIAL");
+    const mqc = data.motion_qc && typeof data.motion_qc === "object" ? data.motion_qc : null;
+    const mqcVerdict = mqc && mqc.verdict ? String(mqc.verdict) : "";
+    const mqcReason = mqc && mqc.reason ? String(mqc.reason) : "";
+    const mqcVerdictUpper = mqcVerdict ? mqcVerdict.toUpperCase() : "";
+    const baseStatus = data.status || (hasFailure ? "FAILED" : !anyExecuted ? "NOT_RUN" : allPassOrSkip ? "VERIFIED" : "PARTIAL");
+    const derivedStatus = (baseStatus === "VERIFIED" && mqcVerdictUpper !== "PASS") ? "STAGES_RAN" : baseStatus;
+    const qcLabel = mqcVerdictUpper || "NOT_EVALUATED";
+    const fallbackBadge = derivedStatus === "STAGES_RAN"
+      ? `STAGES RAN (${verifiedCount}/${totalStages} passed, ${skippedCount} skipped) · MOTION QC: ${qcLabel}`
+      : `SYNTHETIC PIPELINE ${derivedStatus} (${verifiedCount}/${totalStages} passed, ${skippedCount} skipped)`;
+    const topBadgeText = derivedStatus === "STAGES_RAN"
+      ? `STAGES RAN (${verifiedCount}/${totalStages} passed, ${skippedCount} skipped) · MOTION QC: ${qcLabel}`
+      : `${derivedStatus} (${verifiedCount}/${totalStages} passed, ${skippedCount} skipped)`;
 
     if ($("verificationBadge")) {
-      $("verificationBadge").textContent = data.badge || `SYNTHETIC PIPELINE ${derivedStatus} (${verifiedCount}/${totalStages} passed, ${skippedCount} skipped)`;
+      $("verificationBadge").textContent = (derivedStatus === "STAGES_RAN" && data.status === "VERIFIED")
+        ? fallbackBadge
+        : (data.badge || fallbackBadge);
       $("verificationBadge").className = derivedStatus === "VERIFIED" ? "auth-approved-badge" : "auth-locked-badge";
     }
     if ($("verifBadgeTop")) {
-      $("verifBadgeTop").textContent = `${derivedStatus} (${verifiedCount}/${totalStages} passed, ${skippedCount} skipped)`;
+      $("verifBadgeTop").textContent = topBadgeText;
       if (derivedStatus === "FAILED" || hasFailure) {
         $("verifBadgeTop").className = "panel-badge badge-red";
       } else if (derivedStatus === "VERIFIED") {
@@ -1083,9 +1097,6 @@ async function refreshPipelineVerification() {
         $("verifBadgeTop").className = "panel-badge badge-amber";
       }
     }
-    const mqc = data.motion_qc && typeof data.motion_qc === "object" ? data.motion_qc : null;
-    const mqcVerdict = mqc && mqc.verdict ? String(mqc.verdict) : "";
-    const mqcReason = mqc && mqc.reason ? String(mqc.reason) : "";
     const isSavedRun = typeof data.stage_status_source === "string" && data.stage_status_source.startsWith("run:");
     const savedRunDate = data.stage_status_created_utc ? fmtDate(data.stage_status_created_utc) : "";
     if ($("verifMotionQcBadge")) {

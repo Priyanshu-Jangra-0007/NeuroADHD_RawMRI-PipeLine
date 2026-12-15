@@ -87,8 +87,9 @@ def test_invalid_upload_never_reaches_the_gate(tmp_path: Path):
     assert result["status"] == "NOT_VALIDATED"
 
 
-def test_synthetic_upload_runs_pipeline_and_carries_participant_record(tmp_path: Path):
+def test_synthetic_upload_runs_pipeline_and_carries_participant_record(tmp_path: Path, monkeypatch):
     """Allowed path: test-only approval and a test executor that signs the staged synthetic files."""
+    monkeypatch.delenv("NEUROADHD_MODEL_DIR", raising=False)
     inputs = poc.generate_synthetic_phantom_session(
         tmp_path / "inputs", subject_id="sub-synthupload", session_id="ses-1", t_vol=60, seed=42
     )

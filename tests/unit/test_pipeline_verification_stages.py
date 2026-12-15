@@ -26,6 +26,7 @@ def _write_subject_success(
     stc_status: str = "SKIPPED_MISSING_METADATA",
     sdc_status: str = "SKIPPED_NO_ASSOCIATED_FIELDMAP",
     defacing_status: str = "SKIPPED_TOOL_UNAVAILABLE",
+    motion_qc_verdict: str = "PASS",
 ) -> dict:
     run_dir.mkdir(parents=True, exist_ok=True)
     provenance = {
@@ -33,6 +34,11 @@ def _write_subject_success(
         "subject_id": subject_id,
         "pipeline_stages_total": 23,
         "motion_estimation": {"mean_fd_mm": 0.12, "max_fd_mm": 0.25},
+        "motion_qc": {
+            "verdict": motion_qc_verdict,
+            "pipeline_status": "PASSED",
+            "reason": f"{motion_qc_verdict}: synthetic fixture",
+        },
         "slice_timing_correction": {"status": stc_status},
         "susceptibility_distortion_correction": {"status": sdc_status},
         "defacing": {"status": defacing_status},
@@ -86,6 +92,7 @@ def _write_synthetic_cohort_run(
     stc_status: str = "SKIPPED_MISSING_METADATA",
     sdc_status: str = "SKIPPED_NO_ASSOCIATED_FIELDMAP",
     defacing_status: str = "SKIPPED_TOOL_UNAVAILABLE",
+    motion_qc_verdict: str = "PASS",
 ) -> None:
     cohort_dir = output_root / cohort_id
     run_dir = cohort_dir / "runs" / subject_id / "run_01"
@@ -96,6 +103,7 @@ def _write_synthetic_cohort_run(
         stc_status=stc_status,
         sdc_status=sdc_status,
         defacing_status=defacing_status,
+        motion_qc_verdict=motion_qc_verdict,
     )
     cohort_manifest = {
         "cohort_run_id": cohort_id,
@@ -521,6 +529,7 @@ global.fetch = async (url) => {
         stages_executed: 23,
         stages_passed: 22,
         stage_status_source: "run:cohort_ok",
+        motion_qc: { status: "PASSED", verdict: "PASS" },
         stages: [
           { stage: 1, name: "BIDS Input", status: "PASSED", source: "run" },
           { stage: 3, name: "STC", status: "SKIPPED_MISSING_METADATA", source: "run" },
@@ -669,6 +678,7 @@ const payloads = {
     stages_skipped: 3,
     stages_passed: 20,
     stage_status_source: "run:cohort_ok",
+    motion_qc: { status: "PASSED", verdict: "PASS" },
     stages: makeStages({ 3: "SKIPPED_MISSING_METADATA", 4: "SKIPPED_NO_ASSOCIATED_FIELDMAP", 7: "SKIPPED_TOOL_UNAVAILABLE" }),
     parcellation: { atlas: "Craddock CC200", rois: 200, edges: 19900, status: "PASSED" },
   },
@@ -729,3 +739,60 @@ const app = require(path.resolve(process.argv[1]));
 """
     proc = subprocess.run(["node", "-e", node_script, str(app_js)], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, f"Node UI skipped/prefailure test failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+
+
+def test_verification_heading_respects_motion_qc_verdict(tmp_path: Path) -> None:
+    """REJECT shows amber STAGES RAN heading; PASS shows VERIFIED; skipped+PASS preserves skipped count."""
+    # Case 1: 23/23 stages passed with Motion QC PASS -> VERIFIED
+    cohorts_pass = tmp_path / "cohorts_pass"
+    cohorts_pass.mkdir()
+    _write_synthetic_cohort_run(
+        cohorts_pass,
+        cohort_id="cohort_pass_all",
+        stc_status="APPLIED",
+        sdc_status="APPLIED_DIRECT_FIELDMAP",
+        defacing_status="APPLIED",
+        motion_qc_verdict="PASS",
+    )
+    with mock.patch.object(serve_dashboard, "OUTPUT_ROOT", cohorts_pass), mock.patch.dict(
+        os.environ, _empty_validation_env(tmp_path), clear=False
+    ):
+        payload_pass = serve_dashboard.DashboardApplication().pipeline_verification_status()
+    assert payload_pass["status"] == "VERIFIED"
+    assert payload_pass["badge"] == "SYNTHETIC PIPELINE VERIFIED (23/23 passed, 0 skipped)"
+
+    # Case 2: 20/23 passed, 3 skipped with Motion QC PASS -> VERIFIED with skipped count preserved
+    cohorts_skip_pass = tmp_path / "cohorts_skip_pass"
+    cohorts_skip_pass.mkdir()
+    _write_synthetic_cohort_run(
+        cohorts_skip_pass,
+        cohort_id="cohort_skip_pass",
+        motion_qc_verdict="PASS",
+    )
+    with mock.patch.object(serve_dashboard, "OUTPUT_ROOT", cohorts_skip_pass), mock.patch.dict(
+        os.environ, _empty_validation_env(tmp_path), clear=False
+    ):
+        payload_skip_pass = serve_dashboard.DashboardApplication().pipeline_verification_status()
+    assert payload_skip_pass["status"] == "VERIFIED"
+    assert payload_skip_pass["badge"] == "SYNTHETIC PIPELINE VERIFIED (20/23 passed, 3 skipped)"
+
+    # Case 3: 23/23 stages passed with Motion QC REJECT -> STAGES_RAN amber heading, not VERIFIED
+    cohorts_reject = tmp_path / "cohorts_reject"
+    cohorts_reject.mkdir()
+    _write_synthetic_cohort_run(
+        cohorts_reject,
+        cohort_id="cohort_reject_all",
+        stc_status="APPLIED",
+        sdc_status="APPLIED_DIRECT_FIELDMAP",
+        defacing_status="APPLIED",
+        motion_qc_verdict="REJECT",
+    )
+    with mock.patch.object(serve_dashboard, "OUTPUT_ROOT", cohorts_reject), mock.patch.dict(
+        os.environ, _empty_validation_env(tmp_path), clear=False
+    ):
+        payload_reject = serve_dashboard.DashboardApplication().pipeline_verification_status()
+    assert payload_reject["status"] == "STAGES_RAN"
+    assert payload_reject["badge"] == "STAGES RAN (23/23 passed, 0 skipped) · MOTION QC: REJECT"
+    assert payload_reject["motion_qc"]["verdict"] == "REJECT"
+    assert payload_reject["stages_passed"] == 23
+
