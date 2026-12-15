@@ -146,7 +146,7 @@ def test_serve_dashboard_csp_and_static_routes() -> None:
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     try:
-        for route in ("/", "/index.html", "/styles.css", "/app.js", "/website_design.html"):
+        for route in ("/", "/index.html", "/styles.css", "/app.js", "/theme-init.js", "/website_design.html"):
             req = urllib.request.Request(f"http://127.0.0.1:{port}{route}", headers={"Host": f"127.0.0.1:{port}"})
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
             with opener.open(req, timeout=5) as resp:
@@ -360,3 +360,103 @@ const app = require(path.resolve(process.argv[1]));
         check=False,
     )
     assert proc.returncode == 0, f"Node behavior test failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+
+
+def test_dark_mode_toggle_theme_init_and_storage_guard() -> None:
+    index_text = INDEX_HTML.read_text(encoding="utf-8")
+    app_text = APP_JS.read_text(encoding="utf-8")
+    styles_text = (FRONTEND_DIR / "styles.css").read_text(encoding="utf-8")
+    theme_init_js = FRONTEND_DIR / "theme-init.js"
+    assert theme_init_js.is_file(), "frontend/theme-init.js must exist"
+    theme_init_text = theme_init_js.read_text(encoding="utf-8")
+
+    # Toggle button & head init script order
+    assert 'id="themeToggle"' in index_text
+    assert 'aria-label="Switch to dark mode"' in index_text
+    assert '<script src="/theme-init.js"></script>' in index_text
+    assert index_text.index('/theme-init.js') < index_text.index('/styles.css')
+    assert ':root[data-theme="dark"]' in styles_text
+
+    # No inline style assignments in theme-init.js
+    assert not re.search(r"\.style\.\w+\s*=", theme_init_text)
+
+    # All localStorage accesses in theme-init.js and app.js must be inside try/catch blocks
+    for label, src in (("theme-init.js", theme_init_text), ("app.js", app_text)):
+        for match in re.finditer(r"localStorage", src):
+            preceding = src[max(0, match.start() - 200):match.start()]
+            assert "try {" in preceding or "try{" in preceding, f"{label} localStorage access must be inside try/catch"
+
+    proc_check = subprocess.run(["node", "--check", str(theme_init_js)], capture_output=True, text=True, check=False)
+    assert proc_check.returncode == 0, f"node --check theme-init.js failed: {proc_check.stderr}"
+
+    # Behavioral check: data-theme applied from prefers-color-scheme, toggle switches & persists, and storage errors don't crash
+    node_script = r"""
+const assert = require("assert");
+const path = require("path");
+const attrs = {};
+const elMap = {};
+function makeEl(id) {
+  if (!elMap[id]) {
+    elMap[id] = {
+      id,
+      textContent: "",
+      innerHTML: "",
+      className: "",
+      options: [],
+      attrs: {},
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return this.attrs[k]; },
+      addEventListener() {},
+      appendChild() {},
+      classList: { add() {}, remove() {}, contains() { return false; } },
+    };
+  }
+  return elMap[id];
+}
+global.document = {
+  documentElement: {
+    setAttribute(k, v) { attrs[k] = String(v); },
+    getAttribute(k) { return attrs[k] ?? null; },
+  },
+  getElementById: (id) => makeEl(id),
+  createElement: () => makeEl("opt"),
+  addEventListener: () => {},
+  querySelectorAll: () => [],
+};
+global.window = {
+  matchMedia: (q) => ({ matches: q.includes("dark") }),
+  get localStorage() { throw new Error("storage blocked"); },
+};
+require(path.resolve(process.argv[1]));
+assert.strictEqual(attrs["data-theme"], "dark");
+
+// Now enable localStorage and verify toggleTheme switches dark -> light -> dark
+const store = {};
+Object.defineProperty(global.window, "localStorage", {
+  value: {
+    getItem: (k) => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v); },
+  },
+  configurable: true,
+});
+const app = require(path.resolve(process.argv[2]));
+assert.strictEqual(app.getCurrentTheme(), "dark");
+assert.strictEqual(app.getChartPalette().bg, "#101829");
+app.toggleTheme();
+assert.strictEqual(attrs["data-theme"], "light");
+assert.strictEqual(store.neuroadhd_theme, "light");
+assert.strictEqual(elMap.themeToggle.attrs["aria-label"], "Switch to dark mode");
+assert.strictEqual(elMap.themeToggle.attrs["aria-pressed"], "false");
+app.toggleTheme();
+assert.strictEqual(attrs["data-theme"], "dark");
+assert.strictEqual(store.neuroadhd_theme, "dark");
+assert.strictEqual(elMap.themeToggle.attrs["aria-label"], "Switch to light mode");
+assert.strictEqual(elMap.themeToggle.attrs["aria-pressed"], "true");
+"""
+    proc = subprocess.run(
+        ["node", "-e", node_script, str(theme_init_js), str(APP_JS)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"Dark mode node test failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
