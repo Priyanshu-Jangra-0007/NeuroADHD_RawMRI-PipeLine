@@ -104,8 +104,25 @@ class TestDashboardApplication(unittest.TestCase):
     def test_launcher_caps_cohort_size_and_volumes(self):
         with self.assertRaisesRegex(ValueError, "1–4"):
             self.app.start_run({"n_subjects": 5})
-        with self.assertRaisesRegex(ValueError, "50 and 120"):
-            self.app.start_run({"n_subjects": 1, "t_vol": 121})
+        with self.assertRaisesRegex(ValueError, "50 and 200"):
+            self.app.start_run({"n_subjects": 1, "t_vol": 201})
+
+    def test_launcher_defaults_and_synthetic_fieldmap_options(self):
+        self.app.start_run({"n_subjects": 1})
+        command = _FakeThread.last_instance.args[4]
+        self.assertIn("--t-vol", command)
+        self.assertEqual(command[command.index("--t-vol") + 1], "130")
+        self.assertIn("--synthetic-fieldmap", command)
+        self.assertEqual(command[command.index("--synthetic-fieldmap") + 1], "direct_hz")
+
+    def test_launcher_synthetic_fieldmap_none_omits_flag(self):
+        self.app.start_run({"n_subjects": 1, "synthetic_fieldmap": "none"})
+        command = _FakeThread.last_instance.args[4]
+        self.assertNotIn("--synthetic-fieldmap", command)
+
+    def test_launcher_rejects_invalid_synthetic_fieldmap(self):
+        with self.assertRaisesRegex(ValueError, "Unsupported synthetic field map mode"):
+            self.app.start_run({"n_subjects": 1, "synthetic_fieldmap": "bogus"})
 
     def test_model_inference_requires_trusted_server_mount(self):
         with self.assertRaisesRegex(ValueError, "NEUROADHD_MODEL_DIR"):

@@ -125,7 +125,7 @@ def test_frontend_contains_no_simulated_results_or_stale_placeholders() -> None:
     assert "Model not run" in index_text
     assert "Backend not connected" in index_text
     assert "not for clinical diagnosis" in index_text.lower()
-    assert 'max="120"' in index_text
+    assert 'max="200"' in index_text
     assert 'value="synthetic_phantom"' in index_text
     assert 'value="canonical"' in index_text
     assert 'value="phantom"' not in index_text
