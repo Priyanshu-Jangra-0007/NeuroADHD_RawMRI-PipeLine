@@ -423,8 +423,8 @@
                 </select>
               </div>
               <div class="field-group">
-                <label for="ctrlVolumes">BOLD Volumes (50–120)</label>
-                <input type="number" id="ctrlVolumes" value="60" min="50" max="120">
+                <label for="ctrlVolumes">BOLD Volumes (50–200)</label>
+                <input type="number" id="ctrlVolumes" value="130" min="50" max="200">
               </div>
             </div>
 
@@ -436,13 +436,21 @@
               <div class="field-group">
                 <label for="ctrlAtlas">Parcellation Atlas Mode</label>
                 <select id="ctrlAtlas">
-                  <option value="synthetic_phantom">Synthetic Phantom Atlas (Fast Test)</option>
-                  <option value="canonical" selected>Canonical Craddock CC200 Atlas</option>
+                  <option value="synthetic_phantom" selected>Synthetic Phantom Atlas (Fast Test)</option>
+                  <option value="canonical">Canonical Craddock CC200 Atlas (with field map, motion QC may REJECT)</option>
                 </select>
               </div>
             </div>
 
             <div class="form-row">
+              <div class="field-group">
+                <label for="ctrlFieldmap">Synthetic Field Map</label>
+                <select id="ctrlFieldmap">
+                  <option value="direct_hz" selected>Direct Hz (direct_hz)</option>
+                  <option value="direct_rad_s">Direct rad/s (direct_rad_s)</option>
+                  <option value="none">None</option>
+                </select>
+              </div>
               <div class="field-group">
                 <label for="ctrlRegistrationProfile">Registration Profile (Synthetic Runs)</label>
                 <select id="ctrlRegistrationProfile">
@@ -450,6 +458,9 @@
                   <option value="fast">Fast (Synthetic Preview — reduced pyramid iters)</option>
                 </select>
               </div>
+            </div>
+
+            <div class="form-row">
               <div class="checkbox-toggle-row">
                 <label for="modelInference">
                   <input type="checkbox" id="modelInference" disabled>
@@ -1108,7 +1119,7 @@
             <tr>
               <td><code>POST</code></td>
               <td><code>/api/runs</code></td>
-              <td><code>{"n_subjects": 1..4, "t_vol": 50..120, "seed": int, "atlas_mode": "synthetic_phantom"|"canonical", "registration_profile": "full"|"fast", "model_inference": bool}</code></td>
+              <td><code>{"n_subjects": 1..4, "t_vol": 50..200, "seed": int, "atlas_mode": "synthetic_phantom"|"canonical", "synthetic_fieldmap": "direct_hz"|"direct_rad_s"|"none", "registration_profile": "full"|"fast", "model_inference": bool}</code></td>
               <td><code>202 {"cohort_id", "status": "STARTING", "execution_policy": "STRICTLY_SYNTHETIC_ONLY"}</code></td>
               <td>Spawns synthetic cohort runner subprocess only</td>
             </tr>

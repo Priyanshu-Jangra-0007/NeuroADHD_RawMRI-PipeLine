@@ -898,9 +898,10 @@ async function startRun(event) {
   }
   const payload = {
     n_subjects: Number($("ctrlSubjects")?.value || 1),
-    t_vol: Number($("ctrlVolumes")?.value || 60),
+    t_vol: Number($("ctrlVolumes")?.value || 130),
     seed: Number($("ctrlSeed")?.value || 42),
-    atlas_mode: $("ctrlAtlas")?.value || "canonical",
+    atlas_mode: $("ctrlAtlas")?.value || "synthetic_phantom",
+    synthetic_fieldmap: $("ctrlFieldmap")?.value || "direct_hz",
     registration_profile: $("ctrlRegistrationProfile")?.value || "full",
     model_inference: Boolean($("modelInference")?.checked),
   };

@@ -1433,24 +1433,39 @@ class DashboardApplication:
         return False
 
     def start_run(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        allowed = {"n_subjects", "t_vol", "seed", "atlas_mode", "model_inference", "registration_profile"}
+        allowed = {
+            "n_subjects",
+            "t_vol",
+            "seed",
+            "atlas_mode",
+            "model_inference",
+            "registration_profile",
+            "synthetic_fieldmap",
+        }
         if set(payload) - allowed:
             raise ValueError("Request contains unsupported fields.")
         try:
             n_subjects = int(payload.get("n_subjects", 2))
-            t_vol = int(payload.get("t_vol", 60))
+            t_vol = int(payload.get("t_vol", 130))
             seed = int(payload.get("seed", 42))
         except (TypeError, ValueError) as exc:
             raise ValueError("Subject count, volume count and seed must be integers.") from exc
         if not 1 <= n_subjects <= 4:
             raise ValueError("Dashboard runs support 1–4 synthetic subjects at a time.")
-        if not 50 <= t_vol <= 120:
-            raise ValueError("Volume count must be between 50 and 120.")
+        if not 50 <= t_vol <= 200:
+            raise ValueError("Volume count must be between 50 and 200.")
         if not 0 <= seed <= 2_147_483_647:
             raise ValueError("Seed must be between 0 and 2,147,483,647.")
         atlas_mode = payload.get("atlas_mode", "synthetic_phantom")
         if atlas_mode not in ("synthetic_phantom", "canonical"):
             raise ValueError("Unsupported atlas mode.")
+        synthetic_fieldmap = payload.get("synthetic_fieldmap", "direct_hz")
+        if not isinstance(synthetic_fieldmap, str) or synthetic_fieldmap not in (
+            "direct_hz",
+            "direct_rad_s",
+            "none",
+        ):
+            raise ValueError("Unsupported synthetic field map mode.")
         registration_profile = payload.get("registration_profile", DEFAULT_REGISTRATION_PROFILE)
         if not isinstance(registration_profile, str) or registration_profile not in REGISTRATION_PROFILES:
             raise ValueError("Unsupported registration profile.")
@@ -1483,6 +1498,8 @@ class DashboardApplication:
                 "--registration-profile", registration_profile,
                 "--max-memory-gb", "2.5",
             ]
+            if synthetic_fieldmap != "none":
+                command.extend(["--synthetic-fieldmap", synthetic_fieldmap])
             if atlas_mode == "canonical":
                 command.extend(["--canonical-atlas-path", str(PROJECT_ROOT / "data" / "atlases" / "cc200_roi_atlas.nii.gz")])
             if model_inference:
