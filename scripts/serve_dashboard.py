@@ -1452,8 +1452,8 @@ class DashboardApplication:
             raise ValueError("Subject count, volume count and seed must be integers.") from exc
         if not 1 <= n_subjects <= 4:
             raise ValueError("Dashboard runs support 1–4 synthetic subjects at a time.")
-        if not 50 <= t_vol <= 200:
-            raise ValueError("Volume count must be between 50 and 200.")
+        if not 130 <= t_vol <= 200:
+            raise ValueError("Volume count must be between 130 and 200.")
         if not 0 <= seed <= 2_147_483_647:
             raise ValueError("Seed must be between 0 and 2,147,483,647.")
         atlas_mode = payload.get("atlas_mode", "synthetic_phantom")

@@ -61,7 +61,7 @@ class TestDashboardApplication(unittest.TestCase):
 
     def test_run_launcher_uses_fixed_runner_and_server_owned_output_path(self):
         result = self.app.start_run(
-            {"n_subjects": 2, "t_vol": 60, "seed": 123, "atlas_mode": "synthetic_phantom"}
+            {"n_subjects": 2, "t_vol": 140, "seed": 123, "atlas_mode": "synthetic_phantom"}
         )
         cohort_dir = self.output_root / result["cohort_id"]
         self.assertTrue(cohort_dir.is_dir())
@@ -104,7 +104,9 @@ class TestDashboardApplication(unittest.TestCase):
     def test_launcher_caps_cohort_size_and_volumes(self):
         with self.assertRaisesRegex(ValueError, "1–4"):
             self.app.start_run({"n_subjects": 5})
-        with self.assertRaisesRegex(ValueError, "50 and 200"):
+        with self.assertRaisesRegex(ValueError, "130 and 200"):
+            self.app.start_run({"n_subjects": 1, "t_vol": 129})
+        with self.assertRaisesRegex(ValueError, "130 and 200"):
             self.app.start_run({"n_subjects": 1, "t_vol": 201})
 
     def test_launcher_defaults_and_synthetic_fieldmap_options(self):

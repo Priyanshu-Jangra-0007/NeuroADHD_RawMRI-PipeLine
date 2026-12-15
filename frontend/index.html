@@ -423,8 +423,8 @@
                 </select>
               </div>
               <div class="field-group">
-                <label for="ctrlVolumes">BOLD Volumes (50–200)</label>
-                <input type="number" id="ctrlVolumes" value="130" min="50" max="200">
+                <label for="ctrlVolumes">BOLD Volumes (130–200)</label>
+                <input type="number" id="ctrlVolumes" value="130" min="130" max="200">
               </div>
             </div>
 
@@ -1119,7 +1119,7 @@
             <tr>
               <td><code>POST</code></td>
               <td><code>/api/runs</code></td>
-              <td><code>{"n_subjects": 1..4, "t_vol": 50..200, "seed": int, "atlas_mode": "synthetic_phantom"|"canonical", "synthetic_fieldmap": "direct_hz"|"direct_rad_s"|"none", "registration_profile": "full"|"fast", "model_inference": bool}</code></td>
+              <td><code>{"n_subjects": 1..4, "t_vol": 130..200, "seed": int, "atlas_mode": "synthetic_phantom"|"canonical", "synthetic_fieldmap": "direct_hz"|"direct_rad_s"|"none", "registration_profile": "full"|"fast", "model_inference": bool}</code></td>
               <td><code>202 {"cohort_id", "status": "STARTING", "execution_policy": "STRICTLY_SYNTHETIC_ONLY"}</code></td>
               <td>Spawns synthetic cohort runner subprocess only</td>
             </tr>
