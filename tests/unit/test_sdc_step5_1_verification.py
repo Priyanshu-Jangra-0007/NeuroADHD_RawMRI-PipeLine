@@ -941,7 +941,8 @@ def test_step5_1_skipped_visibility_in_dashboard_api_response(skipped_e2e_run: D
                 f"http://127.0.0.1:{server.server_port}/api/runs/"
                 f"{skipped_e2e_run['cohort_id']}/subjects/{skipped_e2e_run['subject_id']}"
             )
-            with urllib.request.urlopen(url, timeout=5) as resp:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(url, timeout=5) as resp:
                 assert resp.status == 200
                 payload = json.loads(resp.read().decode("utf-8"))
         finally:

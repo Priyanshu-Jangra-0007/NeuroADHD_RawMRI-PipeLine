@@ -106,6 +106,7 @@ def summarize_verification_stages(
     stages: List[Dict[str, Any]],
     *,
     run_failed: bool = False,
+    motion_qc_verdict: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Derive verification counts, overall status, and count-bearing badge from stage entries."""
     stages_total = len(stages)
@@ -117,19 +118,40 @@ def summarize_verification_stages(
     stages_executed = sum(1 for st in statuses if st != "NOT_RUN")
     has_stage_failure = any(is_stage_failed_status(st) for st in statuses)
 
+    verdict = str(motion_qc_verdict or "").strip().upper()
     if run_failed or has_stage_failure:
         overall_status = "FAILED"
+        overall_badge = (
+            f"SYNTHETIC PIPELINE {overall_status} "
+            f"({stages_verified}/{stages_total} passed, {stages_skipped} skipped)"
+        )
     elif stages_executed == 0:
         overall_status = "NOT_RUN"
+        overall_badge = (
+            f"SYNTHETIC PIPELINE {overall_status} "
+            f"({stages_verified}/{stages_total} passed, {stages_skipped} skipped)"
+        )
     elif stages_total > 0 and (stages_verified + stages_skipped) == stages_total:
-        overall_status = "VERIFIED"
+        if motion_qc_verdict is None or verdict == "PASS":
+            overall_status = "VERIFIED"
+            overall_badge = (
+                f"SYNTHETIC PIPELINE VERIFIED "
+                f"({stages_verified}/{stages_total} passed, {stages_skipped} skipped)"
+            )
+        else:
+            overall_status = "STAGES_RAN"
+            qc_label = verdict or "NOT_EVALUATED"
+            overall_badge = (
+                f"STAGES RAN ({stages_verified}/{stages_total} passed, {stages_skipped} skipped) "
+                f"· MOTION QC: {qc_label}"
+            )
     else:
         overall_status = "PARTIAL"
+        overall_badge = (
+            f"SYNTHETIC PIPELINE {overall_status} "
+            f"({stages_verified}/{stages_total} passed, {stages_skipped} skipped)"
+        )
 
-    overall_badge = (
-        f"SYNTHETIC PIPELINE {overall_status} "
-        f"({stages_verified}/{stages_total} passed, {stages_skipped} skipped)"
-    )
     return {
         "overall_status": overall_status,
         "overall_badge": overall_badge,
@@ -1185,30 +1207,6 @@ class DashboardApplication:
         else:
             source_label = "NOT_RUN"
 
-        summary = summarize_verification_stages(stages, run_failed=run_failed)
-        stage_map = {item["stage"]: item["status"] for item in stages}
-
-        def _all_passed(stage_nums: Tuple[int, ...]) -> str:
-            vals = [stage_map.get(n, "NOT_RUN") for n in stage_nums]
-            if any(is_stage_failed_status(v) for v in vals):
-                return "FAILED"
-            if all(is_stage_pass_status(v) for v in vals):
-                return "PASSED"
-            return "NOT_RUN"
-
-        corr_status = "NOT_RUN"
-        det_status = "NOT_RUN"
-        if latest_run is None and isinstance(validation_report, dict):
-            cr = validation_report.get("correlation_recovery")
-            if isinstance(cr, dict):
-                pos_ok = (cr.get("positive_pair") or {}).get("status")
-                neg_ok = (cr.get("negative_pair") or {}).get("status")
-                if pos_ok and neg_ok:
-                    corr_status = "PASSED" if pos_ok == "PASSED" and neg_ok == "PASSED" else "FAILED"
-            det = validation_report.get("determinism")
-            if isinstance(det, dict) and det.get("deterministic_equality"):
-                det_status = str(det["deterministic_equality"])
-
         motion_qc_details: Dict[str, Any] = {}
         if latest_run is not None and not run_failed and latest_run["provenances"]:
             verdict_rank = {"REJECT": 3, "INCOMPLETE": 2, "WARN": 1, "PASS": 0}
@@ -1241,6 +1239,38 @@ class DashboardApplication:
                         "tr_seconds",
                     }
                 }
+
+        summary = summarize_verification_stages(
+            stages,
+            run_failed=run_failed,
+            motion_qc_verdict=(
+                (motion_qc_details.get("verdict") or "NOT_EVALUATED")
+                if latest_run is not None
+                else None
+            ),
+        )
+        stage_map = {item["stage"]: item["status"] for item in stages}
+
+        def _all_passed(stage_nums: Tuple[int, ...]) -> str:
+            vals = [stage_map.get(n, "NOT_RUN") for n in stage_nums]
+            if any(is_stage_failed_status(v) for v in vals):
+                return "FAILED"
+            if all(is_stage_pass_status(v) for v in vals):
+                return "PASSED"
+            return "NOT_RUN"
+
+        corr_status = "NOT_RUN"
+        det_status = "NOT_RUN"
+        if latest_run is None and isinstance(validation_report, dict):
+            cr = validation_report.get("correlation_recovery")
+            if isinstance(cr, dict):
+                pos_ok = (cr.get("positive_pair") or {}).get("status")
+                neg_ok = (cr.get("negative_pair") or {}).get("status")
+                if pos_ok and neg_ok:
+                    corr_status = "PASSED" if pos_ok == "PASSED" and neg_ok == "PASSED" else "FAILED"
+            det = validation_report.get("determinism")
+            if isinstance(det, dict) and det.get("deterministic_equality"):
+                det_status = str(det["deterministic_equality"])
 
         return {
             "stages": stages,

@@ -509,8 +509,9 @@ class TestDicomConversionAuthorizationGate(unittest.TestCase):
                     headers={"Content-Type": "application/json"},
                     method="POST",
                 )
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
                 with self.assertRaises(urllib.error.HTTPError) as http_ctx:
-                    urllib.request.urlopen(req, timeout=5)
+                    opener.open(req, timeout=5)
                 self.assertEqual(http_ctx.exception.code, 400)
                 body = json.loads(http_ctx.exception.read().decode("utf-8"))
                 self.assertIn(
