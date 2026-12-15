@@ -443,6 +443,7 @@ class DashboardApplication:
                 validation_report = None
 
         step4_report = None
+        step4_source_path = None
         if os.environ.get("NEUROADHD_STEP4_ROOT"):
             step4_candidates = [Path(os.environ["NEUROADHD_STEP4_ROOT"]) / "step4_slice_timing_validation_report.json"]
         else:
@@ -455,11 +456,14 @@ class DashboardApplication:
                 try:
                     with open(cand, "r", encoding="utf-8") as sf:
                         step4_report = json.load(sf)
+                    step4_source_path = str(cand)
                     break
                 except Exception:
                     step4_report = None
+                    step4_source_path = None
 
         step5_report = None
+        step5_source_path = None
         if os.environ.get("NEUROADHD_STEP5_ROOT"):
             step5_candidates = [Path(os.environ["NEUROADHD_STEP5_ROOT"]) / "step5_sdc_validation_report.json"]
         else:
@@ -472,9 +476,11 @@ class DashboardApplication:
                 try:
                     with open(cand, "r", encoding="utf-8") as s5f:
                         step5_report = json.load(s5f)
+                    step5_source_path = str(cand)
                     break
                 except Exception:
                     step5_report = None
+                    step5_source_path = None
 
         auth_info = self.authorization_status()
         real_auth_summary = (
@@ -512,6 +518,9 @@ class DashboardApplication:
             ]
             slice_timing_summary: Dict[str, Any] = {
                 "badge": "SLICE-TIMING CORRECTION VERIFIED — SYNTHETIC ONLY",
+                "source_label": f"Standalone Step 4 fixture ({Path(step4_source_path).name if step4_source_path else 'step4_slice_timing_validation_report.json'}; not current cohort run)",
+                "source_path": step4_source_path,
+                "source_date_utc": step4_report.get("timestamp_utc"),
                 "status": "APPLIED" if step4_report.get("status") == "VERIFIED" else str(step4_report.get("status")),
                 "validation_report_loaded": True,
                 "tr_seconds": tr_val,
@@ -546,6 +555,9 @@ class DashboardApplication:
             sw_info = detect_stc_software()
             slice_timing_summary = {
                 "badge": "SLICE-TIMING CORRECTION VERIFIED — SYNTHETIC ONLY",
+                "source_label": "Live module probe (detect_stc_software(); not current cohort run)",
+                "source_path": "src/preprocessing/slice_timing.py:detect_stc_software",
+                "source_date_utc": datetime.now(timezone.utc).isoformat(),
                 "status": "MODULE_READY (External Step 4 validation report not generated yet)",
                 "validation_report_loaded": False,
                 "tr_seconds": None,
@@ -582,6 +594,9 @@ class DashboardApplication:
             d_st = s5_sdc.get("displacement_stats") or {}
             susceptibility_distortion_summary: Dict[str, Any] = {
                 "badge": "SUSCEPTIBILITY DISTORTION CORRECTION VERIFIED — SYNTHETIC ONLY",
+                "source_label": f"Standalone Step 5 fixture ({Path(step5_source_path).name if step5_source_path else 'step5_sdc_validation_report.json'}; not current cohort run)",
+                "source_path": step5_source_path,
+                "source_date_utc": step5_report.get("timestamp_utc"),
                 "status": str(s5_sdc.get("status", "APPLIED_DIRECT_FIELDMAP")),
                 "pepolar_tool_status": str(s5_pep.get("status", "SKIPPED_TOOL_UNAVAILABLE")),
                 "validation_report_loaded": True,
@@ -621,6 +636,9 @@ class DashboardApplication:
         else:
             susceptibility_distortion_summary = {
                 "badge": "SUSCEPTIBILITY DISTORTION CORRECTION VERIFIED — SYNTHETIC ONLY",
+                "source_label": "Live module probe (detect_sdc_software(); not current cohort run)",
+                "source_path": "src/preprocessing/susceptibility_distortion.py:detect_sdc_software",
+                "source_date_utc": datetime.now(timezone.utc).isoformat(),
                 "status": "MODULE_READY (External Step 5 validation report not generated yet)",
                 "pepolar_tool_status": "APPLIED_PEPOLAR_TOPUP" if sdc_sw.get("topup_available") else "SKIPPED_TOOL_UNAVAILABLE",
                 "validation_report_loaded": False,
@@ -665,6 +683,9 @@ class DashboardApplication:
 
         defacing_summary: Dict[str, Any] = {
             "badge": "MRI DEFACING & PRIVACY AUDIT — SYNTHETIC ONLY",
+            "source_label": "Host external CLI probe (detect_defacing_software(): pydeface/mri_deface/afni_refacer/fsl_flirt; Stage 07 uses pure-Python Quickshear)",
+            "source_path": "src/preprocessing/defacing.py:detect_defacing_software",
+            "source_date_utc": datetime.now(timezone.utc).isoformat(),
             "status": defacing_default_status,
             "selected_algorithm": defacing_sw.get("selected_algorithm", "none"),
             "algorithm_version": defacing_sw.get("selected_version"),
