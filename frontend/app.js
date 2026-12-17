@@ -609,7 +609,7 @@ function setOnlineState(health) {
       if ($(id)) $(id).disabled = true;
     }
   } else if (safePolicy) {
-    if ($("serverStatus")) $("serverStatus").textContent = `${health.status || "READY"} (127.0.0.1)`;
+    if ($("serverStatus")) $("serverStatus").textContent = "Ready";
     if ($("modeTitle")) $("modeTitle").textContent = "Synthetic Mode Only";
     if ($("modeSub")) $("modeSub").textContent = "Real-data gate locked";
     if ($("btnRunPipeline")) $("btnRunPipeline").disabled = false;
