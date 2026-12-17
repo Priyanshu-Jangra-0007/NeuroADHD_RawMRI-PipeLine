@@ -195,16 +195,35 @@ function statusClass(status) {
   return "status-other";
 }
 
+const TAB_ORDER = ["overview", "results", "governance"];
+let activeTabName = "overview";
+
 function switchView(tabName) {
   if (typeof document === "undefined") return;
-  document.querySelectorAll(".tab-content").forEach((el) => el.classList.remove("active"));
+  const prevIdx = TAB_ORDER.indexOf(activeTabName);
+  const nextIdx = TAB_ORDER.indexOf(tabName);
+  const directionClass =
+    prevIdx !== -1 && nextIdx !== -1 && prevIdx !== nextIdx
+      ? (nextIdx > prevIdx ? "tab-enter-forward" : "tab-enter-back")
+      : "";
+
+  document.querySelectorAll(".tab-content").forEach((el) => {
+    el.classList.remove("active", "tab-enter-forward", "tab-enter-back");
+  });
   document.querySelectorAll(".view-tab[data-switch-tab]").forEach((btn) => {
     const isActive = btn.dataset.switchTab === tabName;
     btn.classList.toggle("active", isActive);
     btn.setAttribute("aria-selected", isActive ? "true" : "false");
   });
   const targetTab = $(`tab-${tabName}`);
-  if (targetTab) targetTab.classList.add("active");
+  if (targetTab) {
+    targetTab.classList.add("active");
+    if (directionClass) {
+      void targetTab.offsetWidth;
+      targetTab.classList.add(directionClass);
+    }
+  }
+  activeTabName = tabName;
 }
 
 function setNav(activeLink) {
