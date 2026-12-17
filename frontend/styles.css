@@ -138,7 +138,7 @@ body.is-demo .demo-only{display:block}
   gap:.75rem;
 }
 
-.brand-logo-light{
+.brand-logo{
   display:block;
   width:52px;
   height:52px;
@@ -146,20 +146,8 @@ body.is-demo .demo-only{display:block}
   flex-shrink:0;
 }
 
-.brand-logo-dark{
-  display:none;
-  width:52px;
-  height:52px;
-  object-fit:contain;
-  flex-shrink:0;
-}
-
-:root[data-theme="dark"] .brand-logo-light{
-  display:none;
-}
-
-:root[data-theme="dark"] .brand-logo-dark{
-  display:block;
+:root[data-theme="dark"] .brand-logo{
+  filter:invert(1) brightness(1.06);
 }
 
 .brand h1{
