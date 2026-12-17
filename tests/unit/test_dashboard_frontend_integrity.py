@@ -494,4 +494,6 @@ def test_apple_design_pages_clean_copy_and_demo_hiding() -> None:
     assert 'id="stageListWrap"' in index_text
     assert "<details class=\"tech-details\">" in index_text
     assert ".qc-image img" in css_text
+    assert 'id="toggleRunsButton"' in index_text
+    assert "state.runs.slice(0, 4)" in (FRONTEND_DIR / "app.js").read_text(encoding="utf-8")
 

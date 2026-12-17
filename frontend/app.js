@@ -17,6 +17,7 @@ const state = {
   lastTimeseriesSeries: null,
   lastTimeseriesEmptyMsg: "No ROI time series loaded",
   lastFdSeries: null,
+  showAllRuns: false,
   initialized: false,
 };
 
@@ -453,11 +454,19 @@ function updateStats() {
 function renderRuns() {
   const body = $("runsBody");
   if (!body) return;
+  const toggleRow = $("runsToggleRow");
+  const toggleBtn = $("toggleRunsButton");
   if (!state.runs.length) {
     body.innerHTML = '<tr><td colspan="5" class="empty-cell">No synthetic cohort runs yet. Launch a run above.</td></tr>';
+    if (toggleRow) toggleRow.classList.add("is-hidden");
     return;
   }
-  body.innerHTML = state.runs.map((run) => {
+  const hasMore = state.runs.length > 4;
+  const visibleRuns = hasMore && !state.showAllRuns ? state.runs.slice(0, 4) : state.runs;
+  if (toggleRow) toggleRow.classList.toggle("is-hidden", !hasMore);
+  if (toggleBtn) toggleBtn.textContent = state.showAllRuns ? "View less" : "View more";
+
+  body.innerHTML = visibleRuns.map((run) => {
     const selected = run.cohort_id === state.selectedRunId ? "selected" : "";
     return `<tr class="${selected}" data-cohort="${escapeHtml(run.cohort_id)}">
       <td><span class="run-id">${escapeHtml(run.cohort_id)}</span></td>
@@ -1884,6 +1893,10 @@ function bindEvents() {
   $("runUploadButton")?.addEventListener("click", runUpload);
   $("closeIntakeResult")?.addEventListener("click", () => $("intakeResult")?.classList.add("hidden"));
   $("refreshRuns")?.addEventListener("click", refreshRuns);
+  $("toggleRunsButton")?.addEventListener("click", () => {
+    state.showAllRuns = !state.showAllRuns;
+    renderRuns();
+  });
   $("subjectSelect")?.addEventListener("change", (event) => loadSubject(event.target.value));
   $("roiSelect")?.addEventListener("change", () => {
     state.selectedRois = { roiA: Number($("roiSelect")?.value || 1), roiB: null };
