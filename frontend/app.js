@@ -1161,6 +1161,21 @@ async function refreshSelectedCohort() {
   }
 }
 
+function clearSelectedRun() {
+  state.selectedRunId = null;
+  state.selectedSubjectId = null;
+  state.lastDetailRun = null;
+  writeSessionValue(RUN_STORAGE_KEY, "");
+  writeSessionValue(SUBJECT_STORAGE_KEY, "");
+  syncUrlState(activeTabName, null);
+  renderRuns();
+  clearSubjectView();
+  if ($("runnerStepper")) $("runnerStepper").classList.add("is-hidden");
+  if ($("viewRunLog")) $("viewRunLog").disabled = true;
+  if ($("selectedRunTitle")) $("selectedRunTitle").textContent = "Quality control — No run selected";
+  if ($("selectedRunSub")) $("selectedRunSub").textContent = "Select a synthetic cohort to inspect quality control metrics and overlays.";
+}
+
 async function selectCohort(cohortId) {
   state.selectedRunId = cohortId;
   state.selectedSubjectId = null;
@@ -2061,6 +2076,13 @@ function bindEvents() {
   });
   $("closeRunLog")?.addEventListener("click", () => $("runLogPanel")?.classList.add("hidden"));
   $("themeToggle")?.addEventListener("click", () => toggleTheme());
+  document.addEventListener("click", (event) => {
+    if (activeTabName !== "overview" || !state.selectedRunId) return;
+    const target = event?.target;
+    if (!target || typeof target.closest !== "function") return;
+    if (target.closest("#runs, #classifier, .app-header")) return;
+    clearSelectedRun();
+  });
   if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
     window.addEventListener("scroll", saveScrollPosition, { passive: true });
     window.addEventListener("pagehide", saveScrollPosition);
