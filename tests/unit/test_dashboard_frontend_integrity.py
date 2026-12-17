@@ -441,7 +441,7 @@ Object.defineProperty(global.window, "localStorage", {
 });
 const app = require(path.resolve(process.argv[2]));
 assert.strictEqual(app.getCurrentTheme(), "dark");
-assert.strictEqual(app.getChartPalette().bg, "#1c1c1e");
+assert.strictEqual(app.getChartPalette().bg, "#1d1c1a");
 app.toggleTheme();
 assert.strictEqual(attrs["data-theme"], "light");
 assert.strictEqual(store.neuroadhd_theme, "light");

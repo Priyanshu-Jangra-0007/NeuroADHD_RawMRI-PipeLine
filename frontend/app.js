@@ -57,23 +57,23 @@ function getCurrentTheme() {
 function getChartPalette() {
   if (getCurrentTheme() === "dark") {
     return {
-      bg: "#1c1c1e",
-      emptyBg: "#141416",
-      border: "#2c2c2e",
-      grid: "#2c2c2e",
-      axisText: "#b8b8be",
-      primaryLine: "#7da4cc",
+      bg: "#1d1c1a",
+      emptyBg: "#181715",
+      border: "#2e2c29",
+      grid: "#2a2825",
+      axisText: "#b8b4ac",
+      primaryLine: "#7ea3c4",
       secondaryLine: "#86b89e",
     };
   }
   return {
-    bg: "#ffffff",
-    emptyBg: "#f5f5f7",
-    border: "#d2d2d7",
-    grid: "#e5e5ea",
-    axisText: "#515154",
-    primaryLine: "#3b6998",
-    secondaryLine: "#246a47",
+    bg: "#f6f4ef",
+    emptyBg: "#efede7",
+    border: "#d8d4ca",
+    grid: "#e3dfd6",
+    axisText: "#4d4b45",
+    primaryLine: "#3e6387",
+    secondaryLine: "#266346",
   };
 }
 
