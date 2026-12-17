@@ -1016,8 +1016,10 @@ button:disabled,.run-btn:disabled{
   display:grid;
   grid-template-columns:minmax(0,420px) minmax(0,1fr);
   gap:1.25rem;
-  align-items:start;
+  align-items:stretch;
 }
+.roi-inspect-box{height:100%}
+#timeseriesCanvas{width:100%;flex:1 1 auto;min-height:280px}
 
 canvas{display:block;max-width:100%;height:auto;border-radius:var(--radius-sm)}
 .heatmap-controls,.roi-inspect-head,.roi-select-row{
