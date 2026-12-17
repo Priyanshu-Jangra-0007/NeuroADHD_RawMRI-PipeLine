@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NeuroADHD — Research Workbench &amp; System Architecture</title>
+<script src="/theme-init.js"></script>
 <link rel="stylesheet" href="/styles.css">
 <script defer src="/app.js"></script>
 </head>
@@ -20,15 +21,28 @@
     </div>
   </div>
 
-  <div class="view-tabs" role="tablist" aria-label="Dashboard sections">
-    <button class="view-tab" type="button" data-switch-tab="spec">
-      <span>📑</span> Technical Design Spec
-    </button>
-    <button class="view-tab active" type="button" data-switch-tab="workbench">
-      <span>🖥️</span> Live Research Workbench
-    </button>
-    <button class="view-tab" type="button" data-switch-tab="api">
-      <span>📡</span> API &amp; Data Models
+  <div class="header-actions">
+    <div class="view-tabs" role="tablist" aria-label="Dashboard sections">
+      <button class="view-tab" type="button" data-switch-tab="spec">
+        <span>📑</span> Technical Design Spec
+      </button>
+      <button class="view-tab active" type="button" data-switch-tab="workbench">
+        <span>🖥️</span> Live Research Workbench
+      </button>
+      <button class="view-tab" type="button" data-switch-tab="api">
+        <span>📡</span> API &amp; Data Models
+      </button>
+    </div>
+    <button
+      class="theme-toggle"
+      id="themeToggle"
+      type="button"
+      aria-label="Switch to dark mode"
+      aria-pressed="false"
+      title="Toggle light/dark theme"
+    >
+      <span class="theme-toggle-icon" id="themeToggleIcon" aria-hidden="true">🌙</span>
+      <span class="theme-toggle-label" id="themeToggleLabel">Dark</span>
     </button>
   </div>
 </header>

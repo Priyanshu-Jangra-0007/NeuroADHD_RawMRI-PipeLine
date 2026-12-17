@@ -14,8 +14,125 @@ const state = {
   toastTimer: null,
   currentDicomSessionId: null,
   lastDetailRun: null,
+  lastTimeseriesSeries: null,
+  lastTimeseriesEmptyMsg: "No ROI time series loaded",
+  lastFdSeries: null,
   initialized: false,
 };
+
+const THEME_STORAGE_KEY = "neuroadhd_theme";
+
+function getSystemPreferredTheme() {
+  try {
+    if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+      return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+  } catch (_) {
+    // Ignore restricted matchMedia access
+  }
+  return "light";
+}
+
+function readStoredTheme() {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === "dark" || saved === "light") return saved;
+    }
+  } catch (_) {
+    // Fallback when storage is blocked
+  }
+  return null;
+}
+
+function getCurrentTheme() {
+  if (typeof document !== "undefined" && document.documentElement?.getAttribute) {
+    const attr = document.documentElement.getAttribute("data-theme");
+    if (attr === "dark" || attr === "light") return attr;
+  }
+  return readStoredTheme() || getSystemPreferredTheme();
+}
+
+function getChartPalette() {
+  if (getCurrentTheme() === "dark") {
+    return {
+      bg: "#101829",
+      emptyBg: "#0b1220",
+      border: "#22314a",
+      grid: "#22314a",
+      axisText: "#94a6c2",
+      primaryLine: "#6c9dff",
+      secondaryLine: "#58d5e6",
+    };
+  }
+  return {
+    bg: "#ffffff",
+    emptyBg: "#f7f9fc",
+    border: "#d9e2ec",
+    grid: "#e4eaf0",
+    axisText: "#60738c",
+    primaryLine: "#0879aa",
+    secondaryLine: "#087f8e",
+  };
+}
+
+function syncThemeToggleUi(theme) {
+  const isDark = theme === "dark";
+  const btn = $("themeToggle");
+  if (btn) {
+    btn.setAttribute("aria-label", isDark ? "Switch to light mode" : "Switch to dark mode");
+    btn.setAttribute("aria-pressed", isDark ? "true" : "false");
+  }
+  if ($("themeToggleIcon")) $("themeToggleIcon").textContent = isDark ? "☀️" : "🌙";
+  if ($("themeToggleLabel")) $("themeToggleLabel").textContent = isDark ? "Light" : "Dark";
+}
+
+function redrawChartsForTheme() {
+  if ($("heatmapCanvas")) {
+    if (Array.isArray(state.connectivityMatrix) && state.connectivityMatrix.length) {
+      drawHeatmap($("heatmapCanvas"), state.connectivityMatrix);
+    } else {
+      drawEmptyCanvas($("heatmapCanvas"), "No connectivity matrix loaded");
+    }
+  }
+  if ($("fdChart")) {
+    if (Array.isArray(state.lastFdSeries) && state.lastFdSeries.length) {
+      drawLineChart($("fdChart"), state.lastFdSeries, "#0879aa", "FD (mm)");
+    } else {
+      drawEmptyCanvas($("fdChart"), "No Framewise Displacement series loaded");
+    }
+  }
+  if ($("timeseriesCanvas")) {
+    if (Array.isArray(state.lastTimeseriesSeries) && state.lastTimeseriesSeries.length) {
+      drawMultipleTimeseries($("timeseriesCanvas"), state.lastTimeseriesSeries, state.lastTimeseriesEmptyMsg);
+    } else {
+      drawEmptyCanvas($("timeseriesCanvas"), state.lastTimeseriesEmptyMsg || "No ROI time series loaded");
+    }
+  }
+}
+
+function applyTheme(theme, persist = false) {
+  const normalized = theme === "dark" ? "dark" : "light";
+  if (typeof document !== "undefined" && document.documentElement?.setAttribute) {
+    document.documentElement.setAttribute("data-theme", normalized);
+  }
+  if (persist) {
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        window.localStorage.setItem(THEME_STORAGE_KEY, normalized);
+      }
+    } catch (_) {
+      // Ignore storage write errors when blocked
+    }
+  }
+  syncThemeToggleUi(normalized);
+  redrawChartsForTheme();
+  return normalized;
+}
+
+function toggleTheme() {
+  return applyTheme(getCurrentTheme() === "dark" ? "light" : "dark", true);
+}
 
 const $ = (id) => (typeof document !== "undefined" ? document.getElementById(id) : null);
 
@@ -104,15 +221,16 @@ function drawEmptyCanvas(canvas, message) {
   if (!canvas || typeof canvas.getContext !== "function") return;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
+  const palette = getChartPalette();
   const width = canvas.width || 400;
   const height = canvas.height || 160;
   ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = "#f7f9fc";
+  ctx.fillStyle = palette.emptyBg;
   ctx.fillRect(0, 0, width, height);
-  ctx.strokeStyle = "#d9e2ec";
+  ctx.strokeStyle = palette.border;
   ctx.lineWidth = 1;
   ctx.strokeRect(1, 1, Math.max(0, width - 2), Math.max(0, height - 2));
-  ctx.fillStyle = "#60738c";
+  ctx.fillStyle = palette.axisText;
   ctx.font = "12px sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -124,6 +242,8 @@ function drawEmptyCanvas(canvas, message) {
 function clearConnectomeAndTimeseries(emptyMsg = "No connectivity matrix loaded") {
   state.connectivityMatrix = null;
   state.selectedRois = { roiA: null, roiB: null };
+  state.lastTimeseriesSeries = null;
+  state.lastTimeseriesEmptyMsg = "No ROI time series loaded";
   if ($("matrixRange")) $("matrixRange").textContent = "No connectivity matrix loaded";
   if ($("inspectPairText")) $("inspectPairText").textContent = "No connectivity data loaded";
   if ($("inspectValText")) $("inspectValText").textContent = "—";
@@ -137,6 +257,7 @@ function clearConnectomeAndTimeseries(emptyMsg = "No connectivity matrix loaded"
 
 function clearSubjectView() {
   state.selectedSubjectDetail = null;
+  state.lastFdSeries = null;
   ["metricRuntime", "metricPeakMem", "metricMeanFd", "metricMaxFd"].forEach((id) => setMetric(id, null));
   if ($("fdSummaryText")) $("fdSummaryText").textContent = "—";
   if ($("qcStudioBadge")) {
@@ -426,10 +547,11 @@ function drawMultipleTimeseries(canvas, seriesList, emptyMessage = "No ROI time 
   const height = Number(dataset.baseHeight);
   canvas.width = width * dpr;
   canvas.height = height * dpr;
+  const palette = getChartPalette();
   const ctx = canvas.getContext("2d");
   ctx.scale(dpr, dpr);
   ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, width, height);
 
   const left = 46;
@@ -439,7 +561,7 @@ function drawMultipleTimeseries(canvas, seriesList, emptyMessage = "No ROI time 
   const plotW = Math.max(10, width - left - right);
   const plotH = Math.max(10, height - top - bottom);
 
-  ctx.strokeStyle = "#e4eaf0";
+  ctx.strokeStyle = palette.grid;
   ctx.lineWidth = 1;
   for (let i = 0; i <= 3; i++) {
     const y = top + (plotH * i) / 3;
@@ -462,14 +584,19 @@ function drawMultipleTimeseries(canvas, seriesList, emptyMessage = "No ROI time 
 
   const maxLen = Math.max(...validSeries.map((s) => s.values.length));
   ctx.font = "10px monospace";
-  ctx.fillStyle = "#60738c";
+  ctx.fillStyle = palette.axisText;
   ctx.fillText(max.toFixed(2), 4, top + 6);
   ctx.fillText(min.toFixed(2), 4, top + plotH);
   ctx.fillText("t=0", left, height - 7);
   ctx.fillText(`t=${maxLen - 1}`, Math.max(left + 40, width - 54), height - 7);
 
   validSeries.forEach((series, sIdx) => {
-    ctx.strokeStyle = series.color || "#0879aa";
+    let lineColor = series.color || palette.primaryLine;
+    if (getCurrentTheme() === "dark") {
+      if (lineColor === "#0879aa") lineColor = palette.primaryLine;
+      else if (lineColor === "#087f8e") lineColor = palette.secondaryLine;
+    }
+    ctx.strokeStyle = lineColor;
     ctx.lineWidth = 1.8;
     ctx.beginPath();
     series.values.forEach((v, idx) => {
@@ -479,7 +606,7 @@ function drawMultipleTimeseries(canvas, seriesList, emptyMessage = "No ROI time 
       else ctx.lineTo(x, y);
     });
     ctx.stroke();
-    ctx.fillStyle = series.color || "#0879aa";
+    ctx.fillStyle = lineColor;
     ctx.fillText(series.label || `ROI ${series.roi}`, left + sIdx * 90, 11);
   });
 }
@@ -592,9 +719,10 @@ async function loadTimeseries(roiOverride = null) {
   if ($("inspectPairText") && !state.selectedRois.roiB) {
     $("inspectPairText").textContent = `Selected: ROI_${pad(roi)}`;
   }
-  drawMultipleTimeseries($("timeseriesCanvas"), [
-    { roi, values: data.values || [], color: "#0879aa", label: `ROI_${pad(roi)}` },
-  ]);
+  const series = [{ roi, values: data.values || [], color: "#0879aa", label: `ROI_${pad(roi)}` }];
+  state.lastTimeseriesSeries = series;
+  state.lastTimeseriesEmptyMsg = "No ROI time series loaded";
+  drawMultipleTimeseries($("timeseriesCanvas"), series);
   const detail = state.selectedSubjectDetail;
   if ($("timeseriesNote")) {
     $("timeseriesNote").textContent = `Backend extracted BOLD series for ROI_${pad(roi)} (${data.n_timepoints ?? (data.values || []).length} volumes${detail?.tr_seconds != null ? `, TR = ${detail.tr_seconds} s` : ""}).`;
@@ -614,10 +742,13 @@ async function loadTimeseriesPair(roiA, roiB) {
     api(`${base}?roi=${roiB}`),
   ]);
   if (token !== state.timeseriesToken) return; // a newer ROI click superseded this response
-  drawMultipleTimeseries($("timeseriesCanvas"), [
+  const pairSeries = [
     { roi: roiA, values: dataA.values || [], color: "#0879aa", label: `ROI_${pad(roiA)}` },
     { roi: roiB, values: dataB.values || [], color: "#087f8e", label: `ROI_${pad(roiB)}` },
-  ]);
+  ];
+  state.lastTimeseriesSeries = pairSeries;
+  state.lastTimeseriesEmptyMsg = "No ROI time series loaded";
+  drawMultipleTimeseries($("timeseriesCanvas"), pairSeries);
   const detail = state.selectedSubjectDetail;
   if ($("timeseriesNote")) {
     $("timeseriesNote").textContent = `Backend extracted BOLD series for ROI_${pad(roiA)} & ROI_${pad(roiB)} (${dataA.n_timepoints ?? (dataA.values || []).length} volumes${detail?.tr_seconds != null ? `, TR = ${detail.tr_seconds} s` : ""}).`;
@@ -741,7 +872,8 @@ async function loadSubject(subjectId) {
         .join("");
     }
 
-    drawLineChart($("fdChart"), detail.fd_series || [], "#0879aa", "FD (mm)");
+    state.lastFdSeries = detail.fd_series || [];
+    drawLineChart($("fdChart"), state.lastFdSeries, "#0879aa", "FD (mm)");
 
     const imageNames = [
       ["qc_registration_epi_to_t1w.png", "EPI → T1w registration"],
@@ -763,7 +895,9 @@ async function loadSubject(subjectId) {
 
     renderModel(detail.model_prediction);
     await loadConnectivity();
-    drawEmptyCanvas($("timeseriesCanvas"), "Click a connectivity cell or select an ROI");
+    state.lastTimeseriesSeries = null;
+    state.lastTimeseriesEmptyMsg = "Click a connectivity cell or select an ROI";
+    drawEmptyCanvas($("timeseriesCanvas"), state.lastTimeseriesEmptyMsg);
   } catch (error) {
     showToast(error.message);
   } finally {
@@ -1738,9 +1872,11 @@ function bindEvents() {
     }
   });
   $("closeRunLog")?.addEventListener("click", () => $("runLogPanel")?.classList.add("hidden"));
+  $("themeToggle")?.addEventListener("click", () => toggleTheme());
 }
 
 async function init() {
+  applyTheme(getCurrentTheme(), false);
   populateRoiSelector();
   clearSubjectView();
 
@@ -1815,5 +1951,9 @@ if (typeof module !== "undefined" && module.exports) {
     startRun,
     convertDicom,
     switchView,
+    getCurrentTheme,
+    applyTheme,
+    toggleTheme,
+    getChartPalette,
   };
 }
