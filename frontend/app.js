@@ -17,6 +17,7 @@ const state = {
   lastTimeseriesSeries: null,
   lastTimeseriesEmptyMsg: "No ROI time series loaded",
   lastFdSeries: null,
+  showAllRuns: false,
   initialized: false,
 };
 
@@ -56,23 +57,23 @@ function getCurrentTheme() {
 function getChartPalette() {
   if (getCurrentTheme() === "dark") {
     return {
-      bg: "#101829",
-      emptyBg: "#0b1220",
-      border: "#22314a",
-      grid: "#22314a",
-      axisText: "#94a6c2",
-      primaryLine: "#6c9dff",
-      secondaryLine: "#58d5e6",
+      bg: "#1c1c1e",
+      emptyBg: "#18181a",
+      border: "#2c2c30",
+      grid: "#28282c",
+      axisText: "#b8b8be",
+      primaryLine: "#7da4cc",
+      secondaryLine: "#86b89e",
     };
   }
   return {
-    bg: "#ffffff",
-    emptyBg: "#f7f9fc",
-    border: "#d9e2ec",
-    grid: "#e4eaf0",
-    axisText: "#60738c",
-    primaryLine: "#0879aa",
-    secondaryLine: "#087f8e",
+    bg: "#f7f7f9",
+    emptyBg: "#f1f1f4",
+    border: "#d4d4dc",
+    grid: "#e2e2e8",
+    axisText: "#4a4a4f",
+    primaryLine: "#3b6998",
+    secondaryLine: "#246a47",
   };
 }
 
@@ -83,7 +84,7 @@ function syncThemeToggleUi(theme) {
     btn.setAttribute("aria-label", isDark ? "Switch to light mode" : "Switch to dark mode");
     btn.setAttribute("aria-pressed", isDark ? "true" : "false");
   }
-  if ($("themeToggleIcon")) $("themeToggleIcon").textContent = isDark ? "☀️" : "🌙";
+  if ($("themeToggleIcon")) $("themeToggleIcon").textContent = "";
   if ($("themeToggleLabel")) $("themeToggleLabel").textContent = isDark ? "Light" : "Dark";
 }
 
@@ -195,14 +196,152 @@ function statusClass(status) {
   return "status-other";
 }
 
-function switchView(tabName) {
+const TAB_ORDER = ["overview", "results", "governance"];
+const TAB_STORAGE_KEY = "neuroadhd_active_tab";
+const SCROLL_STORAGE_KEY = "neuroadhd_scroll_y";
+const RUN_STORAGE_KEY = "neuroadhd_selected_run_id";
+const SUBJECT_STORAGE_KEY = "neuroadhd_selected_subject_id";
+let activeTabName = "overview";
+
+function readSessionValue(key) {
+  try {
+    const val = typeof window !== "undefined" ? window.sessionStorage?.getItem(key) : null;
+    if (val) return val;
+  } catch {
+    // Ignore blocked storage
+  }
+  try {
+    return typeof window !== "undefined" ? window.localStorage?.getItem(key) || null : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionValue(key, value) {
+  try {
+    if (typeof window !== "undefined" && window.sessionStorage) {
+      if (value == null || value === "") window.sessionStorage.removeItem(key);
+      else window.sessionStorage.setItem(key, String(value));
+    }
+  } catch {
+    // Ignore blocked storage
+  }
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      if (value == null || value === "") window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, String(value));
+    }
+  } catch {
+    // Ignore blocked storage
+  }
+}
+
+function getInitialRunId() {
+  try {
+    if (typeof window !== "undefined" && window.location?.search) {
+      const fromUrl = new URLSearchParams(window.location.search).get("run");
+      if (fromUrl) return fromUrl;
+    }
+  } catch {
+    // Ignore restricted location access
+  }
+  return readSessionValue(RUN_STORAGE_KEY);
+}
+
+function syncUrlState(tabName = activeTabName, runId = state.selectedRunId) {
+  try {
+    if (typeof window === "undefined" || !window.history?.replaceState) return;
+    const basePath = window.location?.pathname || "/";
+    const params = new URLSearchParams(window.location?.search || "");
+    if (runId) params.set("run", runId);
+    else params.delete("run");
+    const qs = params.toString();
+    const hash = TAB_ORDER.includes(tabName) ? `#${tabName}` : (window.location?.hash || "");
+    const nextUrl = `${basePath}${qs ? `?${qs}` : ""}${hash}`;
+    window.history.replaceState(null, "", nextUrl);
+  } catch {
+    // Ignore restricted history
+  }
+}
+
+function getInitialTab() {
+  try {
+    const hashTab = typeof window !== "undefined" ? String(window.location?.hash || "").replace(/^#/, "") : "";
+    if (TAB_ORDER.includes(hashTab)) return hashTab;
+  } catch {
+    // Ignore restricted location access
+  }
+  try {
+    const stored = typeof window !== "undefined" ? window.sessionStorage?.getItem(TAB_STORAGE_KEY) : null;
+    if (TAB_ORDER.includes(stored)) return stored;
+  } catch {
+    // Ignore blocked storage
+  }
+  return "overview";
+}
+
+function persistTab(tabName) {
+  if (!TAB_ORDER.includes(tabName)) return;
+  writeSessionValue(TAB_STORAGE_KEY, tabName);
+  syncUrlState(tabName, state.selectedRunId);
+}
+
+function readSavedScrollY() {
+  try {
+    const raw = typeof window !== "undefined" ? window.sessionStorage?.getItem(SCROLL_STORAGE_KEY) : null;
+    const val = Number(raw);
+    return Number.isFinite(val) && val > 0 ? val : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveScrollPosition() {
+  try {
+    if (typeof window !== "undefined" && window.sessionStorage) {
+      window.sessionStorage.setItem(SCROLL_STORAGE_KEY, String(Math.round(window.scrollY || 0)));
+    }
+  } catch {
+    // Ignore blocked storage
+  }
+}
+
+function switchView(tabName, animate = true) {
   if (typeof document === "undefined") return;
-  document.querySelectorAll(".tab-content").forEach((el) => el.classList.remove("active"));
+  const prevIdx = TAB_ORDER.indexOf(activeTabName);
+  const nextIdx = TAB_ORDER.indexOf(tabName);
+  const directionClass =
+    animate && prevIdx !== -1 && nextIdx !== -1 && prevIdx !== nextIdx
+      ? (nextIdx > prevIdx ? "tab-enter-forward" : "tab-enter-back")
+      : "";
+
+  document.querySelectorAll(".tab-content").forEach((el) => {
+    el.classList.remove("active", "tab-enter-forward", "tab-enter-back");
+  });
   document.querySelectorAll(".view-tab[data-switch-tab]").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.switchTab === tabName);
+    const isActive = btn.dataset.switchTab === tabName;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-selected", isActive ? "true" : "false");
   });
   const targetTab = $(`tab-${tabName}`);
-  if (targetTab) targetTab.classList.add("active");
+  if (targetTab) {
+    targetTab.classList.add("active");
+    if (directionClass) {
+      void targetTab.offsetWidth;
+      targetTab.classList.add(directionClass);
+    }
+  }
+  activeTabName = tabName;
+  if (animate) {
+    persistTab(tabName);
+    if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
+      window.scrollTo(0, 0);
+      saveScrollPosition();
+    }
+  }
+  if (tabName === "results" && typeof redrawChartsForTheme === "function") {
+    redrawChartsForTheme();
+  }
 }
 
 function setNav(activeLink) {
@@ -221,17 +360,28 @@ function drawEmptyCanvas(canvas, message) {
   if (!canvas || typeof canvas.getContext !== "function") return;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
+  const dpr = (typeof window !== "undefined" && window.devicePixelRatio) || 1;
+  const dataset = canvas.dataset || {};
+  if (!dataset.baseWidth) dataset.baseWidth = String(Number(canvas.getAttribute?.("width")) || canvas.width || 400);
+  if (!dataset.baseHeight) dataset.baseHeight = String(Number(canvas.getAttribute?.("height")) || canvas.height || 160);
+  const width = canvas.clientWidth || Number(dataset.baseWidth);
+  const height = canvas.clientHeight || Number(dataset.baseHeight);
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
+  if (typeof ctx.setTransform === "function") {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  } else if (typeof ctx.scale === "function") {
+    ctx.scale(dpr, dpr);
+  }
   const palette = getChartPalette();
-  const width = canvas.width || 400;
-  const height = canvas.height || 160;
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = palette.emptyBg;
   ctx.fillRect(0, 0, width, height);
   ctx.strokeStyle = palette.border;
   ctx.lineWidth = 1;
-  ctx.strokeRect(1, 1, Math.max(0, width - 2), Math.max(0, height - 2));
+  ctx.strokeRect(0.5, 0.5, Math.max(0, width - 1), Math.max(0, height - 1));
   ctx.fillStyle = palette.axisText;
-  ctx.font = "12px sans-serif";
+  ctx.font = '500 13px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(message, width / 2, height / 2);
@@ -277,6 +427,9 @@ function clearSubjectView() {
 
 function setOfflineState(reason = "Backend not connected") {
   state.backendConnected = false;
+  if (typeof document !== "undefined" && document.body?.classList) {
+    document.body.classList.remove("is-demo");
+  }
   state.health = null;
   state.runs = [];
   state.selectedRunId = null;
@@ -374,6 +527,10 @@ function setOnlineState(health) {
   const safePolicy =
     health.real_data_authorized === false && health.execution_policy === "STRICTLY_SYNTHETIC_ONLY";
 
+  if (typeof document !== "undefined" && document.body?.classList) {
+    document.body.classList.toggle("is-demo", Boolean(safePolicy && health.demo_mode === true));
+  }
+
   if (safePolicy && health.demo_mode === true) {
     if ($("demoBanner")) $("demoBanner").classList.remove("is-hidden");
     if ($("serverStatus")) $("serverStatus").textContent = "DEMO (saved synthetic results)";
@@ -416,7 +573,7 @@ function setOnlineState(health) {
 
 function updateStats() {
   if ($("kpiRuns")) $("kpiRuns").textContent = String(state.runs.length);
-  if ($("kpiRunsDesc")) $("kpiRunsDesc").textContent = "Loaded from /api/runs";
+  if ($("kpiRunsDesc")) $("kpiRunsDesc").textContent = "Saved synthetic cohorts";
   const completedSubjects = state.runs.reduce((sum, item) => sum + (item.succeeded || 0), 0);
   if ($("kpiSubjects")) $("kpiSubjects").textContent = String(completedSubjects);
   if ($("kpiSubjectsDesc")) $("kpiSubjectsDesc").textContent = "Completed synthetic subjects";
@@ -425,11 +582,19 @@ function updateStats() {
 function renderRuns() {
   const body = $("runsBody");
   if (!body) return;
+  const toggleRow = $("runsToggleRow");
+  const toggleBtn = $("toggleRunsButton");
   if (!state.runs.length) {
     body.innerHTML = '<tr><td colspan="5" class="empty-cell">No synthetic cohort runs yet. Launch a run above.</td></tr>';
+    if (toggleRow) toggleRow.classList.add("is-hidden");
     return;
   }
-  body.innerHTML = state.runs.map((run) => {
+  const hasMore = state.runs.length > 4;
+  const visibleRuns = hasMore && !state.showAllRuns ? state.runs.slice(0, 4) : state.runs;
+  if (toggleRow) toggleRow.classList.toggle("is-hidden", !hasMore);
+  if (toggleBtn) toggleBtn.textContent = state.showAllRuns ? "View less" : "View more";
+
+  body.innerHTML = visibleRuns.map((run) => {
     const selected = run.cohort_id === state.selectedRunId ? "selected" : "";
     return `<tr class="${selected}" data-cohort="${escapeHtml(run.cohort_id)}">
       <td><span class="run-id">${escapeHtml(run.cohort_id)}</span></td>
@@ -461,21 +626,43 @@ function motionQcSummary(qc) {
 }
 
 function renderModel(prediction) {
-  const statusEl = $("modelPredictionStatus");
-  const adhdEl = $("probAdhd");
-  const ctrlEl = $("probCtrl");
-  const detailEl = $("modelOutput");
+  const targets = [
+    {
+      status: $("modelPredictionStatus"),
+      adhd: $("probAdhd"),
+      ctrl: $("probCtrl"),
+      detail: $("modelOutput"),
+    },
+    {
+      status: $("resultsModelPredictionStatus"),
+      adhd: $("resultsProbAdhd"),
+      ctrl: $("resultsProbCtrl"),
+      detail: $("resultsModelOutput"),
+    },
+  ];
+
+  const applyAll = (statusText, adhdText, ctrlText, detailHtml, detailText) => {
+    for (const t of targets) {
+      if (t.status) t.status.textContent = statusText;
+      if (t.adhd) t.adhd.textContent = adhdText;
+      if (t.ctrl) t.ctrl.textContent = ctrlText;
+      if (t.detail) {
+        if (detailHtml != null) t.detail.innerHTML = detailHtml;
+        else if (detailText != null) t.detail.textContent = detailText;
+      }
+    }
+  };
 
   if (prediction && typeof prediction.status === "string" && prediction.status.startsWith("BLOCKED_")) {
     const degenerate = prediction.status === "BLOCKED_DEGENERATE_SCAN";
-    if (statusEl) statusEl.textContent = degenerate ? "Prediction blocked: degenerate scan" : "Prediction blocked by motion QC";
-    if (adhdEl) adhdEl.textContent = "Blocked";
-    if (ctrlEl) ctrlEl.textContent = "Blocked";
-    if (detailEl) {
-      detailEl.innerHTML = `
-        <div class="model-synthetic-notice">${escapeHtml(prediction.block_reason || "Inference was not allowed for this scan.")}</div>
-        <div class="model-disclaimer">${escapeHtml(motionQcSummary(prediction.motion_qc))}</div>`;
-    }
+    applyAll(
+      degenerate ? "Prediction blocked: degenerate scan" : "Prediction blocked by motion QC",
+      "Blocked",
+      "Blocked",
+      `<div class="model-synthetic-notice">${escapeHtml(prediction.block_reason || "Inference was not allowed for this scan.")}</div>
+       <div class="model-disclaimer">${escapeHtml(motionQcSummary(prediction.motion_qc))}</div>`,
+      null
+    );
     return;
   }
 
@@ -490,35 +677,25 @@ function renderModel(prediction) {
     Number.isFinite(Number(prediction.control_probability));
 
   if (!hasValidProbs) {
-    if (statusEl) statusEl.textContent = "Model not run";
-    if (adhdEl) adhdEl.textContent = "Model not run";
-    if (ctrlEl) ctrlEl.textContent = "Model not run";
-    if (detailEl) {
-      detailEl.textContent =
-        "Model not run. Backend model_prediction is unavailable or classifier inference was not enabled for this run.";
-    }
+    applyAll(
+      "Model not run",
+      "Model not run",
+      "Model not run",
+      null,
+      "No prediction recorded for this subject."
+    );
     return;
   }
 
   const adhdPct = `${(Number(prediction.adhd_probability) * 100).toFixed(1)}%`;
   const ctrlPct = `${(Number(prediction.control_probability) * 100).toFixed(1)}%`;
-
-  if (statusEl) {
-    statusEl.textContent = prediction.class_label
-      ? `Backend output: ${prediction.class_label}`
-      : "Backend classifier prediction loaded";
-  }
-  if (adhdEl) adhdEl.textContent = adhdPct;
-  if (ctrlEl) ctrlEl.textContent = ctrlPct;
-  if (detailEl) {
-    detailEl.innerHTML = `
-      <div class="model-synthetic-notice">Computed from synthetic cohort data only. Not a prediction about any real participant.</div>
-      <div class="model-disclaimer">${escapeHtml(motionQcSummary(prediction.motion_qc))}</div>
-      <div class="model-disclaimer">
-        Mode: ${escapeHtml(prediction.evaluation_mode || "SYNTHETIC_DEMONSTRATION_ONLY")} ·
-        ${escapeHtml(prediction.diagnostic_disclaimer || "Not approved or validated for clinical diagnostic use.")}
-      </div>`;
-  }
+  const statusText = prediction.class_label
+    ? `Backend output: ${prediction.class_label}`
+    : "Backend classifier prediction loaded";
+  const detailHtml = `
+    <div class="model-synthetic-notice">Synthetic data only · Not for clinical diagnosis.</div>
+    <div class="model-disclaimer">${escapeHtml(motionQcSummary(prediction.motion_qc))}</div>`;
+  applyAll(statusText, adhdPct, ctrlPct, detailHtml, null);
 }
 
 function drawLineChart(canvas, values, stroke, yLabel) {
@@ -544,7 +721,7 @@ function drawMultipleTimeseries(canvas, seriesList, emptyMessage = "No ROI time 
   if (!dataset.baseWidth) dataset.baseWidth = String(Number(canvas.getAttribute?.("width")) || canvas.width || 520);
   if (!dataset.baseHeight) dataset.baseHeight = String(Number(canvas.getAttribute?.("height")) || canvas.height || 160);
   const width = canvas.clientWidth || Number(dataset.baseWidth);
-  const height = Number(dataset.baseHeight);
+  const height = canvas.clientHeight || Number(dataset.baseHeight);
   canvas.width = width * dpr;
   canvas.height = height * dpr;
   const palette = getChartPalette();
@@ -787,6 +964,7 @@ async function loadSubject(subjectId) {
   if (!state.selectedRunId || !subjectId || state.loadingSubject) return;
   state.loadingSubject = true;
   state.selectedSubjectId = subjectId;
+  writeSessionValue(SUBJECT_STORAGE_KEY, subjectId);
   try {
     const root = `/api/runs/${encodeURIComponent(state.selectedRunId)}/subjects/${encodeURIComponent(subjectId)}`;
     const detail = await api(root);
@@ -995,20 +1173,47 @@ async function refreshSelectedCohort() {
   }
 }
 
+function clearSelectedRun() {
+  state.selectedRunId = null;
+  state.selectedSubjectId = null;
+  state.lastDetailRun = null;
+  writeSessionValue(RUN_STORAGE_KEY, "");
+  writeSessionValue(SUBJECT_STORAGE_KEY, "");
+  syncUrlState(activeTabName, null);
+  renderRuns();
+  clearSubjectView();
+  if ($("runnerStepper")) $("runnerStepper").classList.add("is-hidden");
+  if ($("viewRunLog")) $("viewRunLog").disabled = true;
+  if ($("selectedRunTitle")) $("selectedRunTitle").textContent = "Quality control — No run selected";
+  if ($("selectedRunSub")) $("selectedRunSub").textContent = "Select a synthetic cohort to inspect quality control metrics and overlays.";
+}
+
 async function selectCohort(cohortId) {
   state.selectedRunId = cohortId;
   state.selectedSubjectId = null;
   state.lastDetailRun = null;
+  writeSessionValue(RUN_STORAGE_KEY, cohortId);
+  writeSessionValue(SUBJECT_STORAGE_KEY, "");
+  syncUrlState("results", cohortId);
   renderRuns();
   clearSubjectView();
+  switchView("results", true);
   await refreshSelectedCohort();
-  $("qc")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
 }
 
 async function refreshRuns() {
   try {
     const data = await api("/api/runs");
     state.runs = data.runs || [];
+    if (!state.selectedRunId) {
+      const savedRun = getInitialRunId();
+      if (savedRun && state.runs.some((r) => r.cohort_id === savedRun)) {
+        state.selectedRunId = savedRun;
+        state.selectedSubjectId = readSessionValue(SUBJECT_STORAGE_KEY);
+        writeSessionValue(RUN_STORAGE_KEY, savedRun);
+        syncUrlState(activeTabName, savedRun);
+      }
+    }
     renderRuns();
     updateStats();
     if (state.selectedRunId) {
@@ -1088,8 +1293,11 @@ async function refreshAuthorizationStatus() {
     if ($("authBadge")) $("authBadge").textContent = auth.badge || "REAL DATA PROCESSING LOCKED";
 
     const blockersList = $("authBlockersList");
-    if (blockersList && Array.isArray(auth.blockers)) {
-      blockersList.innerHTML = auth.blockers.map((b) => `<li>${escapeHtml(b)}</li>`).join("");
+    const uniqueBlockers = Array.isArray(auth.blockers)
+      ? Array.from(new Set(auth.blockers.map((b) => String(b).trim()).filter(Boolean)))
+      : [];
+    if (blockersList) {
+      blockersList.innerHTML = uniqueBlockers.map((b) => `<li>${escapeHtml(b)}</li>`).join("");
     }
 
     const readiness = auth.evidence_readiness || readinessDirect;
@@ -1107,7 +1315,10 @@ async function refreshAuthorizationStatus() {
       }
       const outList = $("authReadinessOutstanding");
       if (outList && Array.isArray(readiness.outstanding_requirements)) {
-        outList.innerHTML = readiness.outstanding_requirements.map((req) => `<li>${escapeHtml(req)}</li>`).join("");
+        const seen = new Set(uniqueBlockers);
+        const uniqueOut = Array.from(new Set(readiness.outstanding_requirements.map((r) => String(r).trim()).filter(Boolean)))
+          .filter((r) => !seen.has(r));
+        outList.innerHTML = uniqueOut.map((req) => `<li>${escapeHtml(req)}</li>`).join("");
       }
     }
   } catch (err) {
@@ -1849,7 +2060,14 @@ function bindEvents() {
   });
   $("runUploadButton")?.addEventListener("click", runUpload);
   $("closeIntakeResult")?.addEventListener("click", () => $("intakeResult")?.classList.add("hidden"));
-  $("refreshRuns")?.addEventListener("click", refreshRuns);
+  $("refreshRuns")?.addEventListener("click", () => {
+    clearSelectedRun();
+    refreshRuns();
+  });
+  $("toggleRunsButton")?.addEventListener("click", () => {
+    state.showAllRuns = !state.showAllRuns;
+    renderRuns();
+  });
   $("subjectSelect")?.addEventListener("change", (event) => loadSubject(event.target.value));
   $("roiSelect")?.addEventListener("change", () => {
     state.selectedRois = { roiA: Number($("roiSelect")?.value || 1), roiB: null };
@@ -1873,10 +2091,23 @@ function bindEvents() {
   });
   $("closeRunLog")?.addEventListener("click", () => $("runLogPanel")?.classList.add("hidden"));
   $("themeToggle")?.addEventListener("click", () => toggleTheme());
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("scroll", saveScrollPosition, { passive: true });
+    window.addEventListener("pagehide", saveScrollPosition);
+    window.addEventListener("hashchange", () => {
+      const hashTab = String(window.location?.hash || "").replace(/^#/, "");
+      if (TAB_ORDER.includes(hashTab) && hashTab !== activeTabName) {
+        switchView(hashTab, true);
+      }
+    });
+  }
 }
 
 async function init() {
+  const savedScrollY = readSavedScrollY();
+  const initialTab = getInitialTab();
   applyTheme(getCurrentTheme(), false);
+  switchView(initialTab, false);
   populateRoiSelector();
   clearSubjectView();
 
@@ -1902,6 +2133,11 @@ async function init() {
     }
   } catch (error) {
     setOfflineState(error?.message || "Backend not connected");
+  }
+  if (savedScrollY > 0 && typeof window !== "undefined" && typeof window.scrollTo === "function") {
+    const restore = () => window.scrollTo(0, savedScrollY);
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(restore);
+    else restore();
   }
 }
 

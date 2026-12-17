@@ -3,1288 +3,758 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NeuroADHD — Research Workbench &amp; System Architecture</title>
+<title>NeuroADHD — Research Workbench</title>
 <script src="/theme-init.js"></script>
 <link rel="stylesheet" href="/styles.css">
 <script defer src="/app.js"></script>
 </head>
 <body>
 
-<header class="spec-header">
-  <div class="spec-brand">
-    <div class="spec-logo">
-      <span></span><span></span><span></span>
+<header class="app-header">
+  <div class="header-inner">
+    <div class="brand">
+      <img
+        class="brand-logo"
+        src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAHvUlEQVR42u2de4xcdRXHP3dmtt2ObbdF6BbsA4H4KMUWV1MUxFcBLV0fpcbYoCQSieFPa2KMRBITJdHEqBAfMRIBCYb4CsZqRBE0tTYtWFF8xD6QZQsVW+sWWXd2Z8Y/7ufGnzdLiwlx7mbOSW5m9r5m7vme8z2v3+5mK1euJqR3UgsVBAABQEgAEACEBAABQEgAEACEBAABQEgAEACEBAABQEgAEACEBAABQEgAEACEBAABQEgAEACEBAABQEgAEACEBAABQEgAEACEBACZ25yUxhxVdteN5LWenNcOD3j+pa6yO74WCn8BsFSlF1vm8Sw84PmTNnAaMAwcBKZU8CXAeuBPwEuBC4Cr54oX1Cpu8TVf5wPbgd8DDwO/A96eUNFSgdgN/AK4CrhBQLIqP2etwlzflm7awAzwSa0/A84Dvg2sAp4G5gF/BH6uB5wLHAYuFKAsAPjfvlMXeDdwL7ATeA9wETCpMqf0jG3AM4mCzwOeAO4zNix2yxJPyAKAk9NOB/gw8E1gI/Ba4A75/6YEoC7woiTYDgGLgCPAiNeeBdySeEInyZqq8cBDQ0uqZgznAt9NAm+R1VwAfAa4LslydhkXlukJlwPTwE+BQwJXB84Bxg3WkyWvCQ9IvksHuNLsrONrw2PnA4NaeCOJFVPA632/G3gS2Ay8GRgF7jd2bAE+oTdU5tkbFVL+jBa6XeXXEyWj8heXruuaIe0CnhK8HcBR920BHgd+5D3vAo4nQT4ASBQ5D7gTWKlyasmxzNx/CbBcmhko8fqrgZ8I0hAwBvxa6poC1gIHgC9VKRDXKlThng+sKVk//gzwIPAB308naeqMdcA+4G5gAjgGvEsDa0pBdwEbgK3AwpJ39X0MyE6ilAKMUeAyjzfd3/QZJs183mEmNOm2Bvi6KWkG3GoBd3a0Iv7bwrvAHuCfKnW24mnQ/QdV5GrbD/OBvwM/tA444Hl/lnYKj5gE9gKvqIr1V8EDis7mcunhliRAdks5eyc5tkZlfk7rHgTeYPw4YeBdLfe3payJ5DOPVqUe6HUdUPD/Z1XmzcaCM0pVazuhohdqxaN6w1+skp80BmyWjo4LxAL3DQv0ZV7/OPC3pLDrOwoqrHmR3F0HblcZNXs5/7KIKirkQlktv/tFNubawD88NiMoB4HrVfxDHm8CP/Pzp6rgBY0KFWBdqWQX8EUV1rLZdh3wvgSEulvL6xYAb7UqrvnzcePARBKwZ/SCLvARP2df8h36Ngh3klz/x8CHLMoyFbRV6tkkn2dJjdAwyD4iWC37Rm8BHhPU4v5LvN8O4L1JYZf1YxAuOH0LcKY0sgq40XZBQVHrgS8DH3ffQMlai6A8Tj4HGDZLGjfYHtULDktXm7zPKuA1UQfApSVr7iQKrksbb1LJl6vIgdKM+ISUdVDq2SiI77RRt9g2xRiw3/sfl5b6FoAiAC4oBcNa6Xs1VPId5KPGa1V4Gj9ON7s5pGJP0wuesB1xp5X0Couw9bYtbuz1EL+XaWiR2bxEi+2cxCAyuf+VWvqYPZ6dFl4T8v0yzx/wnMPSzBWCttfrz5H2Dhkzsn6tA7oq7vqE22unyJZWq7SzgV8Bf5D3izR0SKp6uT2iHRZrTfIW9TNa/KD3HOtlLdDocfZTF4Bt5DPe+inqhrpp5HApkNfIu6ltn2m757+NfFg/ANwmIPMEY9RA/MtepqG1Ciw1WWjGslGLnn4Wa+wkXjNTak9MSzFFbXAh+Uy5KdcX/aIN5MObh8gH+HtK8ajvKuGi+HoA+L6thKZNtG5iIO0kZnST1RIDKny519zv8YX2lc4CXsx/lqe8zKzrPuBVel/fV8JPA3+12No6i9XXDLaPWg2n1LNXAFZ63iPS0yLgYuAaY8DdAvN5Y8WVUtFveu0BVWjGTRswRxIqGTeVLDqiZwJfdcu03E+bao4I1E3A6+T1E+QLuFZYiA1r+SN+7unADzyn3iv+rwIAWWLJV9lumAQ+ZcXaSarfzVr7t2xXrDAjOub7K6Sze4B1pqTjekMR744B37D2WGfMyXrpAbUK9IEyC6Y3mhIu1UJvSJYnFjRxDfA98uWHNxu4p6STwzbXJqWiBXoResE+PWTCanj/LDOHvmxFFOnoo+b0HeBjKuqDwG8TJRXrhFpmQidKz7DWiniRYD7l/TaQt6HHBOZhPYVe0k/VZsIZ+VLEoij6AvkQPl1EVU+8olHyjoYVblOLryWrII6SjyuvNTOqzLPXKrT0HOAr5D39eQbkEa33VAtsa2Y3ZySTrxk9aEBaO6J3PFYFy68aAN2kq7lJuhiYpWYoU9eMQDVNLYfIBzqDwHfIR47TetFHySdl01VaF5RV7L8opYq+WLo4AnxNCmklRtMgb1O3TDHvAd5vzLhUT1pnw+028hlwRwCIZSnP7glFX2Znsv9qFbws2XernjJqIbdWS7/Xptt8Fb/HzKgF8StKzzUrorQ2dDd5K3qbKeoDVrhFg65BPm58UMW3pLADxobKSjZH/pHbbN3KusH7Eivl/eTdzyI1vV3PqFUl4M5lAMqTsu5znGJlVOwXMubyb0l2TmHJ6UKudHUdAcD/N3YQf6ogJAAIAEICgAAgJAAIAEICgAAgJAAIAEICgAAgJAAIAEICgAAgJAAIAEIA+De/ZP9G/eg30wAAAABJRU5ErkJggg=="
+        alt=""
+        width="52"
+        height="52"
+      >
+      <div class="brand-text">
+        <h1>NeuroADHD</h1>
+        <p class="brand-sub">Research workbench · Not for clinical diagnosis</p>
+      </div>
     </div>
-    <div class="spec-title-wrap">
-      <h1>NeuroADHD_RawMRI <span class="spec-badge">RESEARCH WORKBENCH</span></h1>
-      <p class="spec-sub">23-Stage Resting-State fMRI Pipeline, QC Studio &amp; Governance Portal (Not for Clinical Diagnosis)</p>
-    </div>
-  </div>
 
-  <div class="header-actions">
-    <div class="view-tabs" role="tablist" aria-label="Dashboard sections">
-      <button class="view-tab" type="button" data-switch-tab="spec">
-        <span>📑</span> Technical Design Spec
-      </button>
-      <button class="view-tab active" type="button" data-switch-tab="workbench">
-        <span>🖥️</span> Live Research Workbench
-      </button>
-      <button class="view-tab" type="button" data-switch-tab="api">
-        <span>📡</span> API &amp; Data Models
+    <nav class="view-tabs" role="tablist" aria-label="Dashboard pages">
+      <button class="view-tab active" type="button" role="tab" aria-selected="true" data-switch-tab="overview">Overview</button>
+      <button class="view-tab" type="button" role="tab" aria-selected="false" data-switch-tab="results">Run results</button>
+      <button class="view-tab" type="button" role="tab" aria-selected="false" data-switch-tab="governance">Governance</button>
+    </nav>
+
+    <div class="header-actions">
+      <div class="server-pill is-offline" id="serverPill">
+        <span class="pulse-dot pulse-dot-sm is-offline" id="serverDot" aria-hidden="true"></span>
+        <span id="serverStatus">Backend not connected</span>
+      </div>
+      <button
+        class="theme-toggle"
+        id="themeToggle"
+        type="button"
+        aria-label="Switch to dark mode"
+        aria-pressed="false"
+        title="Toggle light or dark appearance"
+      >
+        <span class="theme-toggle-icon" id="themeToggleIcon" aria-hidden="true"></span>
+        <span class="theme-toggle-label" id="themeToggleLabel">Dark</span>
       </button>
     </div>
-    <button
-      class="theme-toggle"
-      id="themeToggle"
-      type="button"
-      aria-label="Switch to dark mode"
-      aria-pressed="false"
-      title="Toggle light/dark theme"
-    >
-      <span class="theme-toggle-icon" id="themeToggleIcon" aria-hidden="true">🌙</span>
-      <span class="theme-toggle-label" id="themeToggleLabel">Dark</span>
-    </button>
   </div>
 </header>
 
-<!-- ========================================================================
-     TAB 1: TECHNICAL DESIGN SPECIFICATION
-     ======================================================================== -->
-<div id="tab-spec" class="tab-content">
-  <div class="spec-container">
-
-    <div class="doc-hero">
-      <div class="doc-eyebrow">SYSTEM ARCHITECTURE · WEB WORKBENCH</div>
-      <h2>NeuroADHD Research Workbench: Architecture Specification</h2>
-      <p>
-        Formal architectural, human-computer interaction (HCI), and visual design specification for the
-        <strong>NeuroADHD Research Workbench</strong>. When served locally by
-        <code>scripts/serve_dashboard.py</code> on <code>http://127.0.0.1:8765</code>, all displayed
-        counts, quality-control images, connectivity matrices, BOLD series, and authorization statuses are fetched
-        directly from backend REST endpoints with zero client-side simulation.
-      </p>
-      <div class="hero-actions">
-        <button class="run-btn hero-cta-primary" type="button" data-switch-tab="workbench">
-          <span>🖥️</span> Open Live Research Workbench →
-        </button>
-        <button class="view-tab hero-cta-secondary" type="button" data-switch-tab="api">
-          <span>📡</span> View API Telemetry Specs
-        </button>
-      </div>
+<div class="page-shell">
+  <div class="safety-strip" role="status">
+    <div class="safety-strip-text">
+      <span>Research only, not for clinical diagnosis</span>
+      <span aria-hidden="true">·</span>
+      <span>Synthetic data</span>
+      <span aria-hidden="true">·</span>
+      <span id="heroSafetyTitle">Real data locked</span>
     </div>
-
-    <section class="spec-section">
-      <div class="spec-section-head">
-        <h3>1. Executive Summary &amp; Safety Invariants</h3>
-        <span>SECTION 01 / SPEC</span>
-      </div>
-
-      <div class="spec-card">
-        <h4>1.1 Purpose of the Web Interface</h4>
-        <p>
-          The NeuroADHD workbench provides transparent visual telemetry, safe data intake staging, and fail-closed
-          governance auditing for the 23-stage resting-state fMRI preprocessing pipeline:
-        </p>
-        <ul>
-          <li><strong>Real Backend Telemetry:</strong> All KPI counters, 23-stage verification rows, subject QC metrics, connectivity matrices, and BOLD time series come exclusively from backend API responses. Static hosts without the Python server display <code>Backend not connected</code> and no results.</li>
-          <li><strong>Fail-Closed Safety Transparency:</strong> Exposes the cryptographic research authorization gate directly in the UI so real participant scans remain locked unless institutional authorization is granted.</li>
-          <li><strong>Diagnostic QC Overlays:</strong> Renders generated PNG orthographic figures (<code>qc_registration_epi_to_t1w.png</code>, <code>qc_registration_t1w_to_mni.png</code>, <code>qc_tissue_masks.png</code>, <code>qc_parcellation_cc200.png</code>).</li>
-          <li><strong>Interactive Connectivity Inspection:</strong> Renders the 200 &times; 200 Fisher-z connectivity canvas from backend data; hovering reads the loaded matrix without extra network requests, while clicking fetches the corresponding regional BOLD time series.</li>
-        </ul>
-      </div>
-
-      <div class="callout callout-amber">
-        <strong>REGULATORY DESIGN INVARIANT: RESEARCH USE ONLY</strong>
-        This is a research tool, not for clinical diagnosis. Model prediction cards show backend
-        <code>model_prediction</code> probabilities only when inference has been executed; otherwise they display
-        <code>Model not run</code>.
-      </div>
-    </section>
-
-    <section class="spec-section">
-      <div class="spec-section-head">
-        <h3>2. Design Tokens &amp; Palette Reference</h3>
-        <span>SECTION 02 / DESIGN TOKENS</span>
-      </div>
-
-      <div class="spec-card">
-        <h4>2.1 Core Brand Tokens</h4>
-        <p>
-          Reference palette swatches preserved from the workbench design system alongside high-contrast clinical light-surface overrides in <code>frontend/styles.css</code>.
-        </p>
-        <div class="token-grid">
-          <div class="token-card">
-            <div class="swatch swatch-bg"></div>
-            <div class="token-name">Deep Navy Surface</div>
-            <div class="token-hex">#090e1b / Light #f3f6fa</div>
-          </div>
-          <div class="token-card">
-            <div class="swatch swatch-panel"></div>
-            <div class="token-name">Primary Panel</div>
-            <div class="token-hex">#101829 / Light #ffffff</div>
-          </div>
-          <div class="token-card">
-            <div class="swatch swatch-blue"></div>
-            <div class="token-name">Action Blue Accent</div>
-            <div class="token-hex">--blue: #0879aa</div>
-          </div>
-          <div class="token-card">
-            <div class="swatch swatch-cyan"></div>
-            <div class="token-name">Telemetry Cyan</div>
-            <div class="token-hex">--cyan: #087f8e</div>
-          </div>
-          <div class="token-card">
-            <div class="swatch swatch-green"></div>
-            <div class="token-name">Verified / Ready Green</div>
-            <div class="token-hex">--green: #16734c</div>
-          </div>
-          <div class="token-card">
-            <div class="swatch swatch-amber"></div>
-            <div class="token-name">Locked / Caution Amber</div>
-            <div class="token-hex">--amber: #865b09</div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="spec-section">
-      <div class="spec-section-head">
-        <h3>3. Component Breakdown &amp; Backend Wiring</h3>
-        <span>SECTION 03 / COMPONENT ARCHITECTURE</span>
-      </div>
-
-      <div class="spec-card">
-        <h4>3.1 Primary Interface Modules</h4>
-        <table class="spec-table">
-          <thead>
-            <tr>
-              <th>MODULE NAME</th>
-              <th>COMPONENT ID</th>
-              <th>REAL BACKEND API</th>
-              <th>FUNCTION</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><strong>KPI Metric Cards</strong></td>
-              <td><code>#sec-overview</code></td>
-              <td><code>GET /api/runs</code>, <code>GET /api/authorization</code>, <code>GET /api/pipeline/verification</code></td>
-              <td>Live cohort count, completed synthetic subjects, 19,900 CC200 feature contract, and lock count.</td>
-            </tr>
-            <tr>
-              <td><strong>Authorization Gate Panel</strong></td>
-              <td><code>#authorization</code></td>
-              <td><code>GET /api/authorization</code>, <code>GET /api/authorization/readiness</code></td>
-              <td>Displays HMAC register state, evidence readiness, dataset lock status, and pending blockers.</td>
-            </tr>
-            <tr>
-              <td><strong>N=6 Pilot Readiness Matrix</strong></td>
-              <td><code>#pilot-readiness</code></td>
-              <td><code>GET /api/pilot/readiness</code></td>
-              <td>Tracks the 6 pilot placeholder slots, missing external tool warnings, and real-data block notice.</td>
-            </tr>
-            <tr>
-              <td><strong>Safe MRI Intake &amp; DICOM Workbench</strong></td>
-              <td><code>#upload</code></td>
-              <td><code>POST /api/intake/sessions/...</code></td>
-              <td>Stages BIDS ZIP archives, NIfTI/DICOM uploads, series inspection, and separate radiology reports.</td>
-            </tr>
-            <tr>
-              <td><strong>Synthetic Pipeline Runner &amp; History</strong></td>
-              <td><code>#runs</code></td>
-              <td><code>POST /api/runs</code>, <code>GET /api/runs</code></td>
-              <td>Launches synthetic PoC V2 cohorts only, polls backend process state, and streams runner logs.</td>
-            </tr>
-            <tr>
-              <td><strong>Quality Control Studio</strong></td>
-              <td><code>#qc</code></td>
-              <td><code>GET /api/runs/{cohort}/subjects/{sub}</code>, <code>/artifact/{file}</code></td>
-              <td>Displays subject runtime/memory/FD metrics, framewise displacement curve, and PNG overlays.</td>
-            </tr>
-            <tr>
-              <td><strong>CC200 Connectivity &amp; Time Series</strong></td>
-              <td><code>#connectome</code></td>
-              <td><code>GET /.../connectivity</code>, <code>GET /.../timeseries?roi=...</code></td>
-              <td>200 &times; 200 Fisher-z matrix with memory-only hover inspection and click-triggered BOLD series fetch.</td>
-            </tr>
-            <tr>
-              <td><strong>Frozen Classifier Panel</strong></td>
-              <td><code>#classifier</code></td>
-              <td><code>model_prediction</code> field in subject detail</td>
-              <td>Displays backend frozen classifier output only when available; otherwise shows <code>Model not run</code>.</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="spec-section">
-      <div class="spec-section-head">
-        <h3>4. Complete 23-Stage Pipeline Reference</h3>
-        <span>SECTION 04 / 23-STAGE PIPELINE</span>
-      </div>
-
-      <div class="spec-card">
-        <h4>4.1 Preprocessing &amp; Feature Extraction Stages</h4>
-        <table class="spec-table">
-          <thead>
-            <tr>
-              <th>STAGE RANGE</th>
-              <th>STAGE COMPONENT</th>
-              <th>INPUT &rarr; OUTPUT</th>
-              <th>VERIFICATION CONTRACT</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><strong>Stage 1</strong></td>
-              <td>BIDS Input Validation</td>
-              <td>BIDS Directory &rarr; Validated Paths</td>
-              <td>Checks 4D BOLD (T &ge; 50 volumes), valid TR (0.5–5.0 s), and paired T1w MRI.</td>
-            </tr>
-            <tr>
-              <td><strong>Stage 2</strong></td>
-              <td>Raw 3D Rigid Motion Estimation</td>
-              <td>Raw Uncorrected BOLD &rarr; 6-DOF Motion &amp; Power FD</td>
-              <td>Estimated on raw BOLD prior to temporal interpolation.</td>
-            </tr>
-            <tr>
-              <td><strong>Stage 3</strong></td>
-              <td>Slice-Timing Correction (DEC-STC-01)</td>
-              <td>Raw BOLD &rarr; STC BOLD</td>
-              <td>Requires BIDS SliceTiming / SliceEncodingDirection in strict mode; shifts to TR/2.</td>
-            </tr>
-            <tr>
-              <td><strong>Stage 4</strong></td>
-              <td>Susceptibility Distortion Audit (DEC-SDC-02)</td>
-              <td>Fieldmap Discovery &rarr; Explicit SDC Status</td>
-              <td>Reports unsupported/skipped honestly (corrected=false) when phase-difference or tools are unavailable.</td>
-            </tr>
-            <tr>
-              <td><strong>Stage 5–7</strong></td>
-              <td>Resampled Functional Reference &amp; Defacing Audit</td>
-              <td>STC BOLD + T1w &rarr; Mean EPI &amp; Defacing Audit</td>
-              <td>Applies motion transforms; audits defacing hashes and privacy status.</td>
-            </tr>
-            <tr>
-              <td><strong>Stage 8–15</strong></td>
-              <td>Anatomical Extraction, Registration &amp; Single-Step Resampling</td>
-              <td>T1w &amp; BOLD &rarr; MNI152-Aligned 4D BOLD</td>
-              <td>Brain extraction, bias correction, tissue segmentation/erosion, EPI-to-T1w, T1w-to-MNI SyN, composed pullback.</td>
-            </tr>
-            <tr>
-              <td><strong>Stage 16–19</strong></td>
-              <td>Nuisance Regression &amp; Bandpass Filtering</td>
-              <td>4D MNI BOLD &rarr; Cleaned Residual BOLD</td>
-              <td>31 confounds (Friston-24 + 5 aCompCor + WM/CSF/global trends) and 0.01–0.10 Hz bandpass.</td>
-            </tr>
-            <tr>
-              <td><strong>Stage 20–21</strong></td>
-              <td>CC200 Parcellation &amp; Fisher-z Connectivity</td>
-              <td>Cleaned BOLD &rarr; 200 ROIs &rarr; 19,900 Features</td>
-              <td>Exact labels 1..200 producing 19,900 finite Fisher-z features in ROI_001__ROI_002 ... ROI_199__ROI_200 order.</td>
-            </tr>
-            <tr>
-              <td><strong>Stage 22–23</strong></td>
-              <td>QC Overlays &amp; Provenance Manifests</td>
-              <td>Artifacts &rarr; 4 QC PNGs &amp; <code>provenance.json</code></td>
-              <td>Generates orthogonal PNGs and schema-validated SHA-256 provenance records.</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
+    <div class="safety-strip-badges">
+      <span class="panel-badge badge-amber" id="verifBadgeTop">Pending backend</span>
+      <span class="panel-badge is-hidden" id="verifMotionQcBadge"></span>
+    </div>
   </div>
-</div>
 
-<!-- ========================================================================
-     TAB 2: LIVE RESEARCH WORKBENCH
-     ======================================================================== -->
-<div id="tab-workbench" class="tab-content active">
-  <div class="workbench-shell">
+  <div id="demoBanner" class="notice-banner is-hidden" role="status">
+    <strong>Public demo:</strong> Showing saved synthetic output. Pipeline runs, uploads, and the classifier run locally only.
+  </div>
 
-    <aside class="wb-sidebar">
-      <a class="wb-brand" href="#sec-overview">
-        <div class="spec-logo"><span></span><span></span><span></span></div>
+  <div id="backendOfflineBanner" class="notice-banner" role="alert">
+    <strong>Backend not connected.</strong> Start the local server to run cohorts or inspect live artifacts.
+  </div>
+
+  <!-- ======================================================================
+       PAGE 1: OVERVIEW
+       ====================================================================== -->
+  <main id="tab-overview" class="tab-content active">
+    <section class="page-intro">
+      <h2>Overview</h2>
+      <p>Run the preprocessing pipeline on synthetic fMRI cohorts and review saved results.</p>
+    </section>
+
+    <section class="stat-row" aria-label="Workspace summary">
+      <div class="stat-box">
+        <div class="stat-lbl">Cohort runs</div>
+        <div class="stat-num" id="kpiRuns">—</div>
+        <div class="stat-desc" id="kpiRunsDesc">Waiting for backend</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-lbl">Subjects completed</div>
+        <div class="stat-num" id="kpiSubjects">—</div>
+        <div class="stat-desc" id="kpiSubjectsDesc">Waiting for backend</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-lbl">Connectivity features</div>
+        <div class="stat-num" id="kpiAtlasFeatures">—</div>
+        <div class="stat-desc" id="kpiAtlasDesc">200-region atlas</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-lbl">Real-data access</div>
+        <div class="stat-num locked" id="kpiAuthStatus">—</div>
+        <div class="stat-desc" id="kpiAuthDesc">Checking register</div>
+      </div>
+    </section>
+
+    <section class="surface-card demo-hide" id="launchRunSection">
+      <div class="panel-head">
         <div>
-          <strong>neuroadhd</strong>
-          <small>RESEARCH WORKBENCH</small>
-        </div>
-      </a>
-
-      <nav class="wb-nav-group" aria-label="Workbench navigation">
-        <div class="wb-group-title">WORKSPACE</div>
-        <a class="wb-nav-item active" href="#sec-overview" data-nav="sec-overview"><i>◫</i> Overview</a>
-        <a class="wb-nav-item" href="#runs" data-nav="runs"><i>⌁</i> Pipeline &amp; Runs</a>
-        <a class="wb-nav-item" href="#qc" data-nav="qc"><i>⌗</i> Quality Control</a>
-        <a class="wb-nav-item" href="#connectome" data-nav="connectome"><i>◉</i> Connectivity</a>
-        <a class="wb-nav-item" href="#classifier" data-nav="classifier"><i>◈</i> Classifier</a>
-        <a class="wb-nav-item" href="#authorization" data-nav="authorization"><i>🔒</i> Authorization</a>
-        <a class="wb-nav-item" href="#pilot-readiness" data-nav="pilot-readiness"><i>◧</i> Pilot Readiness</a>
-        <a class="wb-nav-item" href="#verification" data-nav="verification"><i>✓</i> 23-Stage Audit</a>
-        <a class="wb-nav-item" href="#upload" data-nav="upload"><i>⇧</i> MRI Uploads</a>
-      </nav>
-
-      <div class="wb-sidebar-foot">
-        <div class="mode-card is-offline" id="modeCard">
-          <div class="pulse-dot is-offline" id="modeDot"></div>
-          <div>
-            <strong class="mode-card-title" id="modeTitle">Backend not connected</strong>
-            <small class="mode-card-sub" id="modeSub">Waiting for API health check</small>
-          </div>
+          <h3>Launch synthetic pipeline</h3>
+          <p class="panel-subcopy">Run the 23-stage preprocessing workflow on generated synthetic data.</p>
         </div>
       </div>
-    </aside>
 
-    <main class="wb-main" id="sec-overview">
-
-      <header class="wb-topbar">
-        <div class="wb-crumb">Research / <strong>Workbench Portal</strong></div>
-        <div class="wb-top-right">
-          <div class="server-pill is-offline" id="serverPill">
-            <span class="pulse-dot pulse-dot-sm is-offline" id="serverDot"></span>
-            <span>API Server: <strong id="serverStatus">Backend not connected</strong></span>
-          </div>
-        </div>
-      </header>
-
-      <div id="demoBanner" class="demo-banner is-hidden" role="status">
-        <strong>Demo: saved synthetic results</strong>
-        <span>
-          This public website shows the real output of one synthetic (computer-generated) pipeline run that was
-          saved as static files. Running the pipeline, uploads and the classifier are switched off here. To run
-          the pipeline yourself, start <code>python scripts/serve_dashboard.py</code> locally. Real-data
-          authorization is not granted. Research only, not for clinical diagnosis.
-        </span>
-      </div>
-
-      <div id="backendOfflineBanner" class="offline-banner" role="alert">
-        <strong>Backend not connected</strong>
-        <span>
-          No live NeuroADHD dashboard backend is reachable at this origin (for example on static hosting).
-          No pipeline results, QC metrics, connectivity matrices, or classifier scores can be loaded until
-          <code>python scripts/serve_dashboard.py</code> is running.
-        </span>
-      </div>
-
-      <section class="wb-hero">
-        <div>
-          <div class="panel-kicker">STRICTLY SYNTHETIC DATA EXECUTION · RESEARCH TOOL ONLY</div>
-          <h2>Research Workbench<span>.</span></h2>
-          <p>
-            Run the 23-stage preprocessing pipeline on synthetic fMRI cohorts, inspect registration and motion QC
-            overlays, explore 200 &times; 200 CC200 connectivity from real backend artifacts, and review governance gates.
-            Not approved or intended for clinical diagnosis.
-          </p>
-        </div>
-        <div class="safe-shield" id="heroSafeShield">
-          <span>⬡</span>
-          <div>
-            <strong id="heroSafetyTitle">REAL-DATA GATE ENFORCED</strong>
-            <small id="heroSafetySub">NOT AUTHORIZED FOR REAL MRI · RESEARCH ONLY</small>
-          </div>
-        </div>
-      </section>
-
-      <!-- KPI Cards (populated strictly from backend; empty/neutral when offline) -->
-      <section class="stat-row" aria-label="Workspace metrics">
-        <div class="stat-box">
-          <div class="stat-lbl">COHORT RUNS</div>
-          <div class="stat-num" id="kpiRuns">—</div>
-          <div class="stat-desc" id="kpiRunsDesc"><span class="stat-icon-blue">▦</span> Waiting for backend</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-lbl">SUBJECTS COMPLETED</div>
-          <div class="stat-num" id="kpiSubjects">—</div>
-          <div class="stat-desc" id="kpiSubjectsDesc"><span class="stat-icon-green">✓</span> Waiting for backend</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-lbl">CONNECTIVITY FEATURES</div>
-          <div class="stat-num" id="kpiAtlasFeatures">—</div>
-          <div class="stat-desc" id="kpiAtlasDesc"><span class="stat-icon-violet">◈</span> CC200 contract</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-lbl">REAL-DATA AUTHORIZATION</div>
-          <div class="stat-num locked" id="kpiAuthStatus">—</div>
-          <div class="stat-desc" id="kpiAuthDesc"><span class="stat-icon-amber">⬡</span> Checking register…</div>
-        </div>
-      </section>
-
-      <!-- Pipeline Control & 23-Stage Reference -->
-      <div class="wb-grid-2" id="runs">
-
-        <div class="spec-card spec-card-flush">
-          <div class="panel-head">
-            <div>
-              <div class="panel-kicker">CONTROL PANEL</div>
-              <h3>Launch Synthetic Pipeline</h3>
-            </div>
-            <span class="panel-badge badge-blue">POC V2 ENGINE</span>
-          </div>
-          <p class="panel-subcopy">
-            Configure parameters for the automated 23-stage synthetic pipeline runner (<code>POST /api/runs</code>). Zero real participant data is read.
-          </p>
-
-          <form id="runForm">
-            <div class="form-row">
-              <div class="field-group">
-                <label for="ctrlSubjects">Number of Subjects (1–4)</label>
-                <select id="ctrlSubjects">
-                  <option value="1" selected>1 Synthetic Subject</option>
-                  <option value="2">2 Synthetic Subjects</option>
-                  <option value="4">4 Synthetic Subjects</option>
-                </select>
-              </div>
-              <div class="field-group">
-                <label for="ctrlVolumes">BOLD Volumes (130–200)</label>
-                <input type="number" id="ctrlVolumes" value="130" min="130" max="200">
-              </div>
-            </div>
-
-            <div class="form-row">
-              <div class="field-group">
-                <label for="ctrlSeed">Deterministic Random Seed</label>
-                <input type="number" id="ctrlSeed" value="42" min="0" max="2147483647">
-              </div>
-              <div class="field-group">
-                <label for="ctrlAtlas">Parcellation Atlas Mode</label>
-                <select id="ctrlAtlas">
-                  <option value="synthetic_phantom" selected>Synthetic Phantom Atlas (Fast Test)</option>
-                  <option value="canonical">Canonical Craddock CC200 Atlas (with field map, motion QC may REJECT)</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <div class="field-group">
-                <label for="ctrlFieldmap">Synthetic Field Map</label>
-                <select id="ctrlFieldmap">
-                  <option value="direct_hz" selected>Direct Hz (direct_hz)</option>
-                  <option value="direct_rad_s">Direct rad/s (direct_rad_s)</option>
-                  <option value="none">None</option>
-                </select>
-              </div>
-              <div class="field-group">
-                <label for="ctrlRegistrationProfile">Registration Profile (Synthetic Runs)</label>
-                <select id="ctrlRegistrationProfile">
-                  <option value="full" selected>Full (Scientific Spec — 40/20/10 + SyN 10/5)</option>
-                  <option value="fast">Fast (Synthetic Preview — reduced pyramid iters)</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <div class="checkbox-toggle-row">
-                <label for="modelInference">
-                  <input type="checkbox" id="modelInference" disabled>
-                  <span>Run frozen ML classifier inference (synthetic only)</span>
-                </label>
-                <small class="field-hint" id="modelAvailability">Checking model mount availability…</small>
-              </div>
-            </div>
-
-            <button class="run-btn" id="btnRunPipeline" type="submit" disabled>
-              <span>▶</span> Run Synthetic Pipeline
-            </button>
-          </form>
-
-          <div class="pipe-stepper is-hidden" id="runnerStepper">
-            <div class="progress-meta">
-              <strong id="stepStageName">Waiting for run status…</strong>
-              <span id="stepPct" class="pct-mono-cyan">0%</span>
-            </div>
-            <div class="progress-bar-wrap">
-              <progress id="stepProgressBar" class="progress-bar-native" max="100" value="0"></progress>
-            </div>
-            <div class="log-box" id="stepLogBox">No active run selected.</div>
-          </div>
-        </div>
-
-        <div class="spec-card spec-card-flush">
-          <div class="panel-head">
-            <div>
-              <div class="panel-kicker">ARCHITECTURE ORDER</div>
-              <h3>23 Pipeline Stages</h3>
-            </div>
-            <div class="verif-badges-wrap">
-              <span class="panel-badge badge-amber" id="verifBadgeTop">PENDING BACKEND</span>
-              <span class="panel-badge is-hidden" id="verifMotionQcBadge"></span>
-            </div>
-          </div>
-
-          <div class="verif-run-meta is-hidden" id="verifRunMeta"></div>
-
-          <div class="stage-mini-list" id="stageListWrap">
-            <div class="empty-cell">Backend not connected. Stage verification loads from <code>/api/pipeline/verification</code>.</div>
-          </div>
-        </div>
-
-      </div>
-
-      <!-- Saved Cohort Runs History -->
-      <section class="workbench-section" aria-labelledby="runsHistoryHeading">
-        <div class="panel-head">
-          <div>
-            <div class="panel-kicker">SYNTHETIC COHORT LEDGER · GET /api/runs</div>
-            <h3 id="runsHistoryHeading">Saved Synthetic Cohort Runs</h3>
-          </div>
-          <div class="section-actions">
-            <button class="secondary-button" id="refreshRuns" type="button">Refresh runs</button>
-            <button class="secondary-button" id="viewRunLog" type="button" disabled>View runner log</button>
-          </div>
-        </div>
-
-        <div class="table-wrap">
-          <table class="run-table" id="runsTable">
-            <thead>
-              <tr>
-                <th>COHORT ID</th>
-                <th>CREATED (UTC / LOCAL)</th>
-                <th>SUBJECTS</th>
-                <th>STATUS</th>
-                <th>OPEN</th>
-              </tr>
-            </thead>
-            <tbody id="runsBody">
-              <tr><td colspan="5" class="empty-cell">No runs loaded. Connect the backend to list synthetic cohorts.</td></tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div class="run-log-panel is-hidden" id="runLogPanel">
-          <div class="intake-result-head">
-            <strong>Runner Log</strong>
-            <button class="ghost-button" id="closeRunLog" type="button">Close</button>
-          </div>
-          <pre id="runLogText">No runner log loaded.</pre>
-        </div>
-      </section>
-
-      <!-- Quality Control Studio -->
-      <section class="qc-studio qc-studio-spaced" id="qc">
-        <div class="panel-head">
-          <div>
-            <div class="panel-kicker">SUBJECT QC &amp; REGISTRATION ARTIFACTS</div>
-            <h3 id="selectedRunTitle">Quality Control Studio — No run selected</h3>
-            <p class="panel-subcopy" id="selectedRunSub">Select or run a synthetic cohort above to inspect real QC artifacts.</p>
-          </div>
-          <div class="section-actions">
-            <label for="subjectSelect" class="auth-item-label">Subject:</label>
-            <select id="subjectSelect" disabled>
-              <option value="">No subject loaded</option>
+      <form id="runForm">
+        <div class="form-row">
+          <div class="field-group">
+            <label for="ctrlSubjects">Subjects (1–4)</label>
+            <select id="ctrlSubjects">
+              <option value="1" selected>1 synthetic subject</option>
+              <option value="2">2 synthetic subjects</option>
+              <option value="4">4 synthetic subjects</option>
             </select>
-            <span class="panel-badge badge-amber" id="qcStudioBadge">NO DATA</span>
+          </div>
+          <div class="field-group">
+            <label for="ctrlVolumes">BOLD volumes (130–200)</label>
+            <input type="number" id="ctrlVolumes" value="130" min="130" max="200">
           </div>
         </div>
 
-        <div class="metric-row" id="subjectMetrics">
-          <div class="metric-card"><span>Runtime</span><strong id="metricRuntime">—</strong></div>
-          <div class="metric-card"><span>Peak RSS Memory</span><strong id="metricPeakMem">—</strong></div>
-          <div class="metric-card"><span>Mean FD</span><strong id="metricMeanFd">—</strong></div>
-          <div class="metric-card"><span>Max FD</span><strong id="metricMaxFd">—</strong></div>
-        </div>
-
-        <div class="qc-facts-grid" id="qcFacts">
-          <div class="qc-empty-state">No subject QC facts loaded.</div>
-        </div>
-
-        <div class="qc-image-grid" id="qcImages">
-          <div class="qc-empty-state">No QC PNG artifacts loaded. Generated overlays appear here when a backend subject finishes.</div>
-        </div>
-
-        <div class="fd-chart-wrap">
-          <div class="roi-inspect-head">
-            <span>Framewise Displacement (FD mm per volume)</span>
-            <strong id="fdSummaryText">—</strong>
+        <div class="form-row">
+          <div class="field-group">
+            <label for="ctrlSeed">Random seed</label>
+            <input type="number" id="ctrlSeed" value="42" min="0" max="2147483647">
           </div>
-          <canvas id="fdChart" width="600" height="150"></canvas>
-        </div>
-      </section>
-
-      <!-- CC200 Connectivity Matrix & Time-Series Inspector -->
-      <section class="qc-studio qc-studio-spaced" id="connectome">
-        <div class="panel-head">
-          <div>
-            <div class="panel-kicker">STAGE 20–21 · FUNCTIONAL CONNECTOME</div>
-            <h3>CC200 Functional Connectivity Matrix &amp; BOLD Inspector</h3>
-          </div>
-          <span class="panel-badge badge-blue" id="matrixRange">No connectivity matrix loaded</span>
-        </div>
-        <p class="panel-subcopy">
-          200 &times; 200 Fisher-z transformed connectivity matrix loaded from the backend. Hover any cell to inspect
-          its matrix value in memory (no network fetch); click a cell or select an ROI to fetch its BOLD time series from the backend.
-        </p>
-
-        <div class="conn-workspace">
-          <div class="heatmap-container">
-            <canvas id="heatmapCanvas" width="400" height="400"></canvas>
-            <div class="heatmap-controls">
-              <span>Symmetric Matrix: <strong>200 &times; 200 CC200</strong></span>
-              <div class="heat-legend-row">
-                <span>Fisher-z:</span>
-                <div class="heat-legend-bar"></div>
-              </div>
-            </div>
-          </div>
-
-          <div class="roi-inspect-box">
-            <div class="roi-select-row">
-              <label for="roiSelect">Inspect ROI BOLD Series:</label>
-              <select id="roiSelect" disabled></select>
-            </div>
-            <div class="roi-inspect-head">
-              <span id="inspectPairText">No connectivity data loaded</span>
-              <strong id="inspectValText">—</strong>
-            </div>
-
-            <canvas id="timeseriesCanvas" width="520" height="160"></canvas>
-            <p class="timeseries-note" id="timeseriesNote">
-              No ROI time series loaded. Run or select a synthetic cohort and click any matrix cell or pick an ROI.
-            </p>
+          <div class="field-group">
+            <label for="ctrlAtlas">Parcellation atlas</label>
+            <select id="ctrlAtlas">
+              <option value="synthetic_phantom" selected>Synthetic phantom atlas</option>
+              <option value="canonical">Canonical Craddock CC200 atlas</option>
+            </select>
           </div>
         </div>
-      </section>
 
-      <!-- Exploratory Research Classifier -->
-      <section class="model-eval-card model-eval-card-spaced" id="classifier">
+        <div class="form-row">
+          <div class="field-group">
+            <label for="ctrlFieldmap">Synthetic field map</label>
+            <select id="ctrlFieldmap">
+              <option value="direct_hz" selected>Direct Hz</option>
+              <option value="direct_rad_s">Direct rad/s</option>
+              <option value="none">None</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="ctrlRegistrationProfile">Registration profile</label>
+            <select id="ctrlRegistrationProfile">
+              <option value="full" selected>Full</option>
+              <option value="fast">Fast</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="checkbox-toggle-row">
+          <label for="modelInference">
+            <input type="checkbox" id="modelInference" disabled>
+            <span>Run frozen classifier inference (synthetic only)</span>
+          </label>
+          <small class="field-hint" id="modelAvailability">Checking model availability</small>
+        </div>
+
+        <button class="run-btn" id="btnRunPipeline" type="submit" disabled>Run synthetic pipeline</button>
+      </form>
+
+      <div class="pipe-stepper is-hidden" id="runnerStepper">
+        <div class="progress-meta">
+          <strong id="stepStageName">Waiting for run status</strong>
+          <span id="stepPct" class="pct-mono">0%</span>
+        </div>
+        <div class="progress-bar-wrap">
+          <progress id="stepProgressBar" class="progress-bar-native" max="100" value="0"></progress>
+        </div>
+        <div class="log-box" id="stepLogBox">No active run selected.</div>
+      </div>
+    </section>
+
+    <section class="surface-card" id="runs" aria-labelledby="runsHistoryHeading">
+      <div class="panel-head">
+        <div>
+          <h3 id="runsHistoryHeading">Saved synthetic runs</h3>
+          <p class="panel-subcopy">Select a cohort to inspect stage verification, quality control, and connectivity.</p>
+        </div>
+        <div class="section-actions demo-hide">
+          <button class="secondary-button" id="viewRunLog" type="button" disabled>View runner log</button>
+          <button class="secondary-button icon-button" id="refreshRuns" type="button" aria-label="Refresh runs and reset selection" title="Refresh runs">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M13.5 8a5.5 5.5 0 1 1-1.42-3.68M13.5 2.5v2.75h-2.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="verif-run-meta is-hidden" id="verifRunMeta"></div>
+
+      <div class="table-wrap">
+        <table class="run-table" id="runsTable">
+          <thead>
+            <tr>
+              <th>Cohort ID</th>
+              <th>Created</th>
+              <th>Subjects</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="runsBody">
+            <tr><td colspan="5" class="empty-cell">No runs loaded. Connect the backend to list synthetic cohorts.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="runs-toggle-row is-hidden" id="runsToggleRow">
+        <button class="secondary-button" id="toggleRunsButton" type="button">View more</button>
+      </div>
+
+      <div class="run-log-panel is-hidden demo-hide" id="runLogPanel">
+        <div class="intake-result-head">
+          <strong>Runner log</strong>
+          <button class="ghost-button" id="closeRunLog" type="button">Close</button>
+        </div>
+        <pre id="runLogText">No runner log loaded.</pre>
+      </div>
+    </section>
+
+    <section class="surface-card" id="classifier">
+      <div class="panel-head">
+        <div>
+          <h3>Classifier</h3>
+          <p class="panel-subcopy demo-hide">Research use only; probabilities appear only when the local model runs.</p>
+          <p class="panel-subcopy demo-only" id="classifierDemoNote">Classifier runs locally only.</p>
+        </div>
+      </div>
+
+      <div class="classifier-body demo-hide" id="classifierLocalView">
         <div class="model-info-block">
-          <div class="panel-kicker model-kicker-amber">EXPLORATORY RESEARCH CLASSIFIER · NOT FOR CLINICAL DIAGNOSIS</div>
-          <h4>Frozen Random Forest Inference Module</h4>
           <p id="modelPredictionStatus">Model not run</p>
-          <div id="modelOutput" class="model-output-detail">
-            Research use only. Backend <code>model_prediction</code> probabilities appear here only when model inference runs; default placeholder numbers are never shown.
-          </div>
+          <div id="modelOutput" class="model-output-detail">No prediction recorded for this subject.</div>
         </div>
-
         <div class="model-gauges">
-          <div class="gauge-unit adhd">
-            <span>ADHD-LIKE PATTERN</span>
+          <div class="gauge-unit">
+            <span>ADHD-like pattern</span>
             <strong id="probAdhd">Model not run</strong>
           </div>
-          <div class="model-divider"></div>
-          <div class="gauge-unit ctrl">
-            <span>NEUROTYPICAL PATTERN</span>
+          <div class="gauge-unit">
+            <span>Neurotypical pattern</span>
             <strong id="probCtrl">Model not run</strong>
           </div>
         </div>
-      </section>
-
-      <!-- Research Authorization Gate -->
-      <section class="workbench-section auth-panel" id="authorization">
-        <div class="panel-head">
-          <div>
-            <div class="panel-kicker">FAIL-CLOSED GOVERNANCE GATE · GET /api/authorization</div>
-            <h3>Institutional Research Authorization Register</h3>
-          </div>
-          <span class="auth-locked-badge" id="authBadge">PENDING BACKEND</span>
-        </div>
-
-        <div class="auth-status-grid">
-          <div class="auth-status-item">
-            <span class="auth-item-label">Execution Policy</span>
-            <strong class="auth-item-val" id="authExecPolicy">—</strong>
-          </div>
-          <div class="auth-status-item">
-            <span class="auth-item-label">Authorization Status</span>
-            <strong class="auth-item-val locked" id="authOverallState">—</strong>
-          </div>
-          <div class="auth-status-item">
-            <span class="auth-item-label">Target Dataset</span>
-            <strong class="auth-item-val" id="authDatasetStatus">—</strong>
-          </div>
-          <div class="auth-status-item">
-            <span class="auth-item-label">HMAC Signature</span>
-            <strong class="auth-item-val" id="authSignatureStatus">—</strong>
-          </div>
-          <div class="auth-status-item">
-            <span class="auth-item-label">Approval Reference</span>
-            <strong class="auth-item-val" id="authApprovalRef">—</strong>
-          </div>
-          <div class="auth-status-item">
-            <span class="auth-item-label">Evidence Expiry / Pending</span>
-            <strong class="auth-item-val"><span id="authExpiryStatus">—</span> (<span id="statPendingCount">—</span> pending)</strong>
-          </div>
-        </div>
-
-        <div class="auth-blockers-box">
-          <div class="auth-blockers-head">
-            <span>ⓘ</span>
-            <strong>Evidence Readiness (<span id="authReadinessStateBadge">—</span>) &amp; Authorization Blockers</strong>
-          </div>
-          <div class="auth-status-grid">
-            <div class="auth-status-item"><span class="auth-item-label">IEC Evidence</span><strong class="auth-item-val" id="authReadinessIec">—</strong></div>
-            <div class="auth-status-item"><span class="auth-item-label">Dataset DUA</span><strong class="auth-item-val" id="authReadinessDua">—</strong></div>
-            <div class="auth-status-item"><span class="auth-item-label">Institutional Sign-Off</span><strong class="auth-item-val" id="authReadinessInst">—</strong></div>
-            <div class="auth-status-item"><span class="auth-item-label">Privacy / InfoSec</span><strong class="auth-item-val" id="authReadinessPrivacy">—</strong></div>
-            <div class="auth-status-item"><span class="auth-item-label">Participant Scope</span><strong class="auth-item-val" id="authReadinessParticipant">—</strong></div>
-            <div class="auth-status-item"><span class="auth-item-label">Protocol / Expiry</span><strong class="auth-item-val" id="authReadinessProtocolExpiry">—</strong></div>
-          </div>
-          <ul class="auth-blockers-list" id="authBlockersList">
-            <li>Connect backend to inspect authorization blockers.</li>
-          </ul>
-          <ul class="auth-blockers-list" id="authReadinessOutstanding"></ul>
-        </div>
-      </section>
-
-      <!-- N=6 Pilot Readiness (Required exact ID and warning text) -->
-      <section class="workbench-section" id="pilot-readiness">
-        <div class="panel-head">
-          <div>
-            <div class="panel-kicker">FEASIBILITY PREPARATION · GET /api/pilot/readiness</div>
-            <h3>Synthetic N=6 Pilot Readiness</h3>
-          </div>
-          <span class="auth-locked-badge" id="pilotAuthBadge">NOT AUTHORIZED FOR REAL MRI</span>
-        </div>
-
-        <div class="qc-banner">
-          <span>!</span>
-          <div>
-            <strong id="pilotPersistentWarning">REAL-DATA PILOT BLOCKED — INSTITUTIONAL AUTHORIZATION NOT GRANTED</strong>
-            <small>Feasibility rehearsal on synthetic placeholders only · Not for clinical diagnosis or real participant processing</small>
-          </div>
-        </div>
-
-        <div class="auth-status-grid">
-          <div class="auth-status-item">
-            <span class="auth-item-label">Pilot Slots</span>
-            <strong class="auth-item-val" id="pilotSlotsCount">—</strong>
-          </div>
-          <div class="auth-status-item">
-            <span class="auth-item-label">Synthetic Execution Status</span>
-            <strong class="auth-item-val" id="pilotSynthStatus">—</strong>
-          </div>
-          <div class="auth-status-item">
-            <span class="auth-item-label">Real-Data Auth Status</span>
-            <strong class="auth-item-val locked" id="pilotAuthStatus">—</strong>
-          </div>
-          <div class="auth-status-item">
-            <span class="auth-item-label">QC Thresholds</span>
-            <strong class="auth-item-val" id="pilotQcSummary">—</strong>
-          </div>
-          <div class="auth-status-item">
-            <span class="auth-item-label">Latest Dry Run</span>
-            <strong class="auth-item-val" id="pilotResourceSummary">—</strong>
-          </div>
-          <div class="auth-status-item">
-            <span class="auth-item-label">Host External Tools</span>
-            <strong class="auth-item-val" id="pilotToolsSummary">—</strong>
-          </div>
-        </div>
-
-        <div class="auth-blockers-box">
-          <div class="auth-blockers-head">
-            <span>ⓘ</span>
-            <strong>External Tool Warnings &amp; Readiness Constraints</strong>
-          </div>
-          <ul class="auth-blockers-list" id="pilotToolWarningsList">
-            <li>Waiting for backend pilot readiness report…</li>
-          </ul>
-        </div>
-
-        <div class="table-wrap">
-          <table class="run-table" id="pilotSlotsTable">
-            <thead>
-              <tr>
-                <th>SLOT</th>
-                <th>REAL-DATA AUTH</th>
-                <th>SYNTHETIC RUN</th>
-                <th>STC</th>
-                <th>SDC</th>
-                <th>DEFACING</th>
-                <th>FEATURES / QC</th>
-                <th>RUNTIME / RSS / NOTES</th>
-              </tr>
-            </thead>
-            <tbody id="pilotSlotsBody">
-              <tr><td colspan="8" class="empty-cell">No pilot slot data loaded.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- 23-Stage Pipeline Verification Telemetry -->
-      <section class="workbench-section" id="verification">
-        <div class="panel-head">
-          <div>
-            <div class="panel-kicker">PIPELINE VERIFICATION · GET /api/pipeline/verification</div>
-            <h3>23-Stage Preprocessing Verification Audit</h3>
-          </div>
-          <span class="auth-locked-badge" id="verificationBadge">PENDING BACKEND</span>
-        </div>
-        <p class="panel-subcopy">
-          Real verification telemetry reported by <code>/api/pipeline/verification</code> for synthetic fixtures (STC, SDC, Defacing, Correlation Recovery, Determinism).
-        </p>
-
-        <div class="auth-status-grid">
-          <div class="auth-status-item">
-            <span class="auth-item-label">Synthetic Pipeline</span>
-            <strong class="auth-item-val" id="verifPipelineStatus">—</strong>
-          </div>
-          <div class="auth-status-item">
-            <span class="auth-item-label">Real MRI Processing</span>
-            <strong class="auth-item-val locked" id="verifRealDataStatus">—</strong>
-          </div>
-          <div class="auth-status-item">
-            <span class="auth-item-label">Parcellation Atlas</span>
-            <strong class="auth-item-val" id="verifAtlasStatus">—</strong>
-          </div>
-          <div class="auth-status-item">
-            <span class="auth-item-label">Fisher-z Contract</span>
-            <strong class="auth-item-val" id="verifFeaturesStatus">—</strong>
-          </div>
-          <div class="auth-status-item">
-            <span class="auth-item-label">Positive Pair Recovery</span>
-            <strong class="auth-item-val" id="verifCorrPos">—</strong>
-          </div>
-          <div class="auth-status-item">
-            <span class="auth-item-label">Negative Pair Recovery</span>
-            <strong class="auth-item-val" id="verifCorrNeg">—</strong>
-          </div>
-        </div>
-
-        <div class="verif-metrics-grid">
-          <div class="verif-metric-card">
-            <div class="verif-card-title">Slice-Timing Correction (<span id="verifStcBadge">—</span>)</div>
-            <div class="verif-card-body">
-              <div><span>Data Source</span><strong id="verifStcSource">—</strong></div>
-              <div><span>Status</span><strong id="verifStcStatus">—</strong></div>
-              <div><span>TR / Slice Count</span><strong><span id="verifStcTr">—</span> / <span id="verifStcSliceCount">—</span></strong></div>
-              <div><span>Direction / Ref</span><strong><span id="verifStcDirection">—</span> / <span id="verifStcRefTime">—</span></strong></div>
-              <div><span>Method / Slices</span><strong><span id="verifStcInterp">—</span> / <span id="verifStcCorrectedSlices">—</span></strong></div>
-              <div><span>Metrics</span><strong id="verifStcMetrics">—</strong></div>
-              <div><span>Real-Data Gate</span><strong id="verifStcAuthStatus">—</strong></div>
-            </div>
-            <ul class="auth-blockers-list" id="verifStcWarnings"></ul>
-          </div>
-
-          <div class="verif-metric-card">
-            <div class="verif-card-title">Susceptibility Distortion Correction (<span id="verifSdcBadge">—</span>)</div>
-            <div class="verif-card-body">
-              <div><span>Data Source</span><strong id="verifSdcSource">—</strong></div>
-              <div><span>Status</span><strong id="verifSdcStatus">—</strong></div>
-              <div><span>Association</span><strong id="verifSdcAssoc">—</strong></div>
-              <div><span>PE / Readout</span><strong id="verifSdcPe">—</strong></div>
-              <div><span>External Tools</span><strong id="verifSdcTools">—</strong></div>
-              <div><span>PEPOLAR Tool Status</span><strong id="verifSdcPepolarStatus">—</strong></div>
-              <div><span>Jacobian / Metrics</span><strong><span id="verifSdcJacobian">—</span> · <span id="verifSdcMetrics">—</span></strong></div>
-              <div><span>Real-Data Gate</span><strong id="verifSdcAuthStatus">—</strong></div>
-            </div>
-            <ul class="auth-blockers-list" id="verifSdcWarnings"></ul>
-          </div>
-        </div>
-
-        <div class="verif-subpanel">
-          <div class="verif-card-title">Anatomical MRI Defacing &amp; Privacy (<span id="verifDefaceBadge">—</span>)</div>
-          <div class="verif-card-body">
-            <div><span>Data Source</span><strong id="verifDefaceSource">—</strong></div>
-            <div><span>Status / Privacy</span><strong><span id="verifDefaceStatus">—</span> / <span id="verifDefacePrivacyStatus">—</span></strong></div>
-            <div><span>Algorithm / Version</span><strong><span id="verifDefaceAlgo">—</span> (<span id="verifDefaceVersion">—</span>)</strong></div>
-            <div><span>Modality / Mask</span><strong><span id="verifDefaceModality">—</span> / <span id="verifDefaceMask">—</span></strong></div>
-            <div><span>Output Validation / Meta</span><strong><span id="verifDefaceOutputVal">—</span> / <span id="verifDefaceMetaStatus">—</span></strong></div>
-            <div><span>Hashes / Manual Review</span><strong><span id="verifDefaceHashes">—</span> · <span id="verifDefaceManualReview">—</span></strong></div>
-          </div>
-          <ul class="auth-blockers-list" id="verifDefaceWarnings"></ul>
-        </div>
-      </section>
-
-      <!-- Safe MRI Data Intake & Automated DICOM Converter -->
-      <section class="workbench-section" id="upload">
-        <div class="panel-head">
-          <div>
-            <div class="panel-kicker">MRI DATA INTAKE · /api/intake/sessions</div>
-            <h3>Upload &amp; Inspect MRI / Report Files</h3>
-          </div>
-          <span class="panel-badge badge-green">LOCAL WORKSPACE ONLY</span>
-        </div>
-        <p class="panel-subcopy">
-          Stage BIDS session ZIPs, DICOM/NIfTI files, or separate radiology reports inside the external intake workspace.
-        </p>
-        <div class="intake-safety">
-          <strong>Intake and validation only.</strong> Real-participant preprocessing and DICOM conversion to BIDS remain locked unless institutional research authorization is explicitly approved. Uploaded files stay in the local workspace.
-        </div>
-
-        <fieldset class="participant-fields">
-          <legend>Participant details (optional, record only, not used by the model)</legend>
-          <label for="participantAge">Age (years)
-            <input id="participantAge" type="number" min="1" max="119" step="0.1">
-          </label>
-          <label for="participantSex">Sex
-            <select id="participantSex">
-              <option value="">Not provided</option>
-              <option value="female">Female</option>
-              <option value="male">Male</option>
-              <option value="other">Other</option>
-              <option value="unknown">Unknown</option>
-            </select>
-          </label>
-          <label for="participantSite">Site
-            <input id="participantSite" type="text" maxlength="100">
-          </label>
-          <label for="participantScanner">Scanner
-            <input id="participantScanner" type="text" maxlength="100">
-          </label>
-        </fieldset>
-
-        <div class="intake-grid">
-          <article class="intake-option intake-featured">
-            <div class="intake-option-icon">▣</div>
-            <div class="intake-option-tag">RECOMMENDED</div>
-            <h3>Complete MRI Session ZIP</h3>
-            <p>Upload one ZIP containing a BIDS subject/session with 4D resting-state BOLD, its JSON sidecar, and 3D T1w MRI.</p>
-            <label class="file-picker">Choose session ZIP
-              <input id="sessionZipInput" type="file" accept=".zip,application/zip">
-            </label>
-            <button class="primary-button" id="uploadZipButton" type="button">Upload &amp; validate session →</button>
-            <small>One participant/session per ZIP. Archive extraction rejects traversal paths and symlinks.</small>
-          </article>
-
-          <article class="intake-option">
-            <div class="intake-option-icon">▤</div>
-            <div class="intake-option-tag">DICOM STUDY / SCAN FILES</div>
-            <h3>DICOM Study &amp; Scan Files</h3>
-            <p>Upload DICOM files/ZIPs or NIfTI pairs. Inspect series metadata using <code>dcm2niix</code>.</p>
-            <label class="file-picker">Choose scan / DICOM files
-              <input id="scanFilesInput" type="file" multiple accept=".zip,.nii,.gz,.dcm,.ima,.json,.tsv,.bval,.bvec,.txt,.csv">
-            </label>
-            <button class="secondary-button" id="uploadFilesButton" type="button">Upload &amp; inspect series</button>
-            <small>DICOM-to-BIDS conversion enforces the authorization register gate.</small>
-          </article>
-
-          <article class="intake-option">
-            <div class="intake-option-icon">▧</div>
-            <div class="intake-option-tag">SEPARATE REPORT PATH</div>
-            <h3>MRI / Radiology Report</h3>
-            <p>Upload PDF, JPEG, or PNG reports for local text/OCR extraction.</p>
-            <label class="file-picker">Choose report files
-              <input id="reportFilesInput" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
-            </label>
-            <button class="secondary-button" id="uploadReportsButton" type="button">Upload &amp; extract text</button>
-            <small>Reports are isolated from MRI arrays and model features.</small>
-          </article>
-        </div>
-
-        <div class="existing-sessions-bar" id="existingSessionsBar">
-          <label for="existingSessionSelect"><strong>Inspect staged session:</strong></label>
-          <select id="existingSessionSelect">
-            <option value="">Select a staged session…</option>
-          </select>
-          <button class="secondary-button" id="resumeSessionButton" type="button">Inspect / Open workbench</button>
-        </div>
-
-        <div class="dicom-workbench hidden" id="dicomWorkbench">
-          <div class="dicom-workbench-head">
-            <div>
-              <span class="dicom-step-tag">AUTOMATED DICOM INSPECTOR</span>
-              <h3 id="dicomWorkbenchTitle">Inspect Series &amp; BIDS Conversion</h3>
-            </div>
-            <button class="ghost-button" id="closeDicomWorkbench" type="button">Close</button>
-          </div>
-          <p class="panel-subcopy" id="dicomSessionInfo">Select one T1w series and one or more BOLD series.</p>
-          <div class="dicom-series-table-container">
-            <table class="dicom-table" id="dicomSeriesTable">
-              <thead>
-                <tr>
-                  <th>Series #</th>
-                  <th>dcm2niix CRC</th>
-                  <th>Description / Protocol</th>
-                  <th>Images</th>
-                  <th>Dimensions</th>
-                  <th>Modality</th>
-                  <th>TR (s)</th>
-                  <th>Candidate Type</th>
-                  <th>T1w (Select 1)</th>
-                  <th>BOLD (Select)</th>
-                </tr>
-              </thead>
-              <tbody id="dicomSeriesTableBody"></tbody>
-            </table>
-          </div>
-          <div class="dicom-config-box">
-            <h4>BIDS Identity &amp; Conversion Options</h4>
-            <div class="dicom-form-row">
-              <label for="bidsSubjectInput">BIDS Subject ID
-                <input type="text" id="bidsSubjectInput" placeholder="sub-001" value="sub-001">
-              </label>
-              <label for="bidsSessionInput">Optional Session ID
-                <input type="text" id="bidsSessionInput" placeholder="ses-01" value="">
-              </label>
-            </div>
-            <div class="dicom-confirm-row hidden" id="dicomConfirmRow">
-              <label class="checkbox-label" for="dicomConfirmCheckbox">
-                <input type="checkbox" id="dicomConfirmCheckbox">
-                <span><strong>I confirm ambiguous series classification:</strong> <span id="dicomAmbiguityText"></span></span>
-              </label>
-            </div>
-            <div class="dicom-actions">
-              <button class="primary-button" id="convertDicomButton" type="button">Convert selected series to BIDS →</button>
-              <button class="secondary-button" id="inspectDicomAgainButton" type="button">Re-inspect DICOM files</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="intake-progress hidden" id="intakeProgress" aria-live="polite">Ready.</div>
-        <div class="intake-result hidden" id="intakeResult">
-          <div class="intake-result-head">
-            <strong id="intakeResultTitle">Intake result</strong>
-            <button class="ghost-button" id="closeIntakeResult" type="button">Close</button>
-          </div>
-          <p class="intake-metadata-summary" id="intakeMetadataSummary"></p>
-          <pre id="intakeResultText"></pre>
-          <div id="intakeArtifactLinks" class="intake-artifacts"></div>
-          <div class="upload-run hidden" id="uploadRunBox">
-            <button class="secondary-button" id="runUploadButton" type="button">Run pipeline on this upload</button>
-            <p id="uploadRunStatus" aria-live="polite"></p>
-          </div>
-        </div>
-      </section>
-
-    </main>
-  </div>
-</div>
-
-<!-- ========================================================================
-     TAB 3: API CONTRACTS & DATA EXCHANGE MODELS (MATCHES serve_dashboard.py)
-     ======================================================================== -->
-<div id="tab-api" class="tab-content">
-  <div class="spec-container">
-    <div class="doc-hero">
-      <div class="doc-eyebrow">REST INTERFACE · ACTUAL BACKEND ROUTES</div>
-      <h2>Backend HTTP API &amp; Static Routes</h2>
-      <p>
-        Authoritative catalog of routes implemented in <code>scripts/serve_dashboard.py</code>. All JSON endpoints
-        enforce loopback-only requests and strict Content-Security-Policy (<code>script-src 'self'; style-src 'self'</code>).
-      </p>
-    </div>
-
-    <section class="spec-section">
-      <div class="spec-card">
-        <h4>3.1 Health, Governance, Verification &amp; Pilot Endpoints</h4>
-        <table class="spec-table">
-          <thead>
-            <tr>
-              <th>METHOD</th>
-              <th>ENDPOINT</th>
-              <th>REQUEST / QUERY</th>
-              <th>RESPONSE SUMMARY</th>
-              <th>SAFETY CONSTRAINT</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><code>GET</code></td>
-              <td><code>/api/health</code></td>
-              <td>None</td>
-              <td><code>{"status": "READY", "execution_policy": "STRICTLY_SYNTHETIC_ONLY", "model_dir_available": bool}</code></td>
-              <td>Read-only heartbeat; confirms synthetic-only policy</td>
-            </tr>
-            <tr>
-              <td><code>GET</code></td>
-              <td><code>/api/authorization</code></td>
-              <td>None</td>
-              <td><code>{"authorization_status": "NOT_AUTHORIZED", "pending_items_count": 23, "blockers": [...]}</code></td>
-              <td>Never exposes HMAC keys; read-only register summary</td>
-            </tr>
-            <tr>
-              <td><code>GET</code></td>
-              <td><code>/api/authorization/readiness</code></td>
-              <td>None</td>
-              <td><code>{"readiness_state": "...", "readiness_permits_execution": false, "outstanding_requirements": [...]}</code></td>
-              <td>Informational evidence readiness only</td>
-            </tr>
-            <tr>
-              <td><code>GET</code></td>
-              <td><code>/api/pilot/readiness</code></td>
-              <td>Alias: <code>/api/pilot/status</code></td>
-              <td><code>{"pilot_scope_limit": 6, "persistent_warning": "REAL-DATA PILOT BLOCKED ...", "slots": [...]}</code></td>
-              <td>Read-only N=6 feasibility readiness table</td>
-            </tr>
-            <tr>
-              <td><code>GET</code></td>
-              <td><code>/api/pipeline/verification</code></td>
-              <td>None</td>
-              <td><code>{"stages_total": 23, "stages": [...], "slice_timing": {...}, "susceptibility_distortion": {...}, "defacing": {...}}</code></td>
-              <td>Synthetic validation telemetry only</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="spec-card spec-card-spaced">
-        <h4>3.2 Synthetic Cohort Run &amp; Subject Inspection Endpoints</h4>
-        <table class="spec-table">
-          <thead>
-            <tr>
-              <th>METHOD</th>
-              <th>ENDPOINT</th>
-              <th>REQUEST / QUERY</th>
-              <th>RESPONSE SUMMARY</th>
-              <th>SAFETY CONSTRAINT</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><code>GET</code></td>
-              <td><code>/api/runs</code></td>
-              <td>None</td>
-              <td><code>{"runs": [{"cohort_id", "status", "succeeded", "total_subjects", ...}]}</code></td>
-              <td>Reads persisted synthetic cohort manifests</td>
-            </tr>
-            <tr>
-              <td><code>POST</code></td>
-              <td><code>/api/runs</code></td>
-              <td><code>{"n_subjects": 1..4, "t_vol": 130..200, "seed": int, "atlas_mode": "synthetic_phantom"|"canonical", "synthetic_fieldmap": "direct_hz"|"direct_rad_s"|"none", "registration_profile": "full"|"fast", "model_inference": bool}</code></td>
-              <td><code>202 {"cohort_id", "status": "STARTING", "execution_policy": "STRICTLY_SYNTHETIC_ONLY"}</code></td>
-              <td>Spawns synthetic cohort runner subprocess only</td>
-            </tr>
-            <tr>
-              <td><code>GET</code></td>
-              <td><code>/api/runs/{cohort_id}</code></td>
-              <td>Path parameter</td>
-              <td><code>{"cohort_id", "status", "subjects": [...], "summary": {...}}</code></td>
-              <td>Scoped strictly to <code>cohort_*</code> output directories</td>
-            </tr>
-            <tr>
-              <td><code>GET</code></td>
-              <td><code>/api/runs/{cohort_id}/process</code></td>
-              <td>Path parameter</td>
-              <td><code>{"cohort_id", "status", "exit_code", ...}</code></td>
-              <td>Background process status with stale PID recovery</td>
-            </tr>
-            <tr>
-              <td><code>GET</code></td>
-              <td><code>/api/runs/{cohort_id}/log</code></td>
-              <td>Path parameter</td>
-              <td><code>{"available": bool, "text": "..."}</code></td>
-              <td>Reads cohort runner log safely</td>
-            </tr>
-            <tr>
-              <td><code>GET</code></td>
-              <td><code>/api/runs/{cohort_id}/subjects/{subject_id}</code></td>
-              <td>Path parameters</td>
-              <td><code>{"runtime_seconds", "mean_fd_mm", "fd_series", "registration", "registration_profile", "model_prediction": null|object, ...}</code></td>
-              <td><code>model_prediction</code> is <code>null</code> unless model ran</td>
-            </tr>
-            <tr>
-              <td><code>GET</code></td>
-              <td><code>/api/runs/{cohort_id}/subjects/{subject_id}/connectivity</code></td>
-              <td>Path parameters</td>
-              <td><code>{"n_rois": 200, "n_edges": 19900, "matrix": float[200][200]}</code></td>
-              <td>Verified 19,900 finite Fisher-z edges</td>
-            </tr>
-            <tr>
-              <td><code>GET</code></td>
-              <td><code>/api/runs/{cohort_id}/subjects/{subject_id}/timeseries</code></td>
-              <td>Query: <code>?roi=1..200</code></td>
-              <td><code>{"roi": int, "n_timepoints": int, "values": float[]}</code></td>
-              <td>Fetched on ROI click or ROI dropdown change only</td>
-            </tr>
-            <tr>
-              <td><code>GET</code></td>
-              <td><code>/api/runs/{cohort_id}/subjects/{subject_id}/artifact/{filename}</code></td>
-              <td>Path parameter</td>
-              <td>Binary PNG / JSON / CSV / TSV bytes</td>
-              <td>Allowlisted / path-traversal protected</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="spec-card spec-card-spaced">
-        <h4>3.3 MRI Intake, DICOM Inspection &amp; Report Staging Endpoints</h4>
-        <table class="spec-table">
-          <thead>
-            <tr>
-              <th>METHOD</th>
-              <th>ENDPOINT</th>
-              <th>REQUEST / QUERY</th>
-              <th>RESPONSE SUMMARY</th>
-              <th>SAFETY CONSTRAINT</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><code>GET</code></td>
-              <td><code>/api/intake/sessions</code></td>
-              <td>None</td>
-              <td><code>{"sessions": [...]}</code></td>
-              <td>Lists staged sessions in external workspace</td>
-            </tr>
-            <tr>
-              <td><code>POST</code></td>
-              <td><code>/api/intake/sessions</code></td>
-              <td><code>{"kind": "scan" | "report"}</code></td>
-              <td><code>201 {"session_id", "kind", "status"}</code></td>
-              <td>Creates isolated external intake session</td>
-            </tr>
-            <tr>
-              <td><code>GET</code></td>
-              <td><code>/api/intake/sessions/{session_id}</code></td>
-              <td>Path parameter</td>
-              <td>Session manifest JSON</td>
-              <td>Read-only session inspection</td>
-            </tr>
-            <tr>
-              <td><code>POST</code></td>
-              <td><code>/api/intake/sessions/{session_id}/files</code></td>
-              <td>Raw stream + <code>X-Upload-Filename</code> header</td>
-              <td><code>201 {...}</code></td>
-              <td>Streamed to disk (max 2 GB), symlink/traversal safe</td>
-            </tr>
-            <tr>
-              <td><code>POST</code></td>
-              <td><code>/api/intake/sessions/{session_id}/validate</code></td>
-              <td>Path parameter</td>
-              <td>BIDS/NIfTI/DICOM staging validation result</td>
-              <td>Validation only; no preprocessing execution</td>
-            </tr>
-            <tr>
-              <td><code>POST</code></td>
-              <td><code>/api/intake/sessions/{session_id}/inspect_dicom</code></td>
-              <td>Path parameter</td>
-              <td><code>{"series_count", "dcm2niix_version", "series": [...]}</code></td>
-              <td>Inspect-only metadata scan; no conversion</td>
-            </tr>
-            <tr>
-              <td><code>POST</code></td>
-              <td><code>/api/intake/sessions/{session_id}/convert_dicom</code></td>
-              <td><code>{"subject_id", "session_id_label", "t1w_series", "bold_series", "confirm_ambiguous"}</code></td>
-              <td>Converted BIDS manifest or 400 authorization block</td>
-              <td>Enforces cryptographic research authorization gate</td>
-            </tr>
-            <tr>
-              <td><code>POST</code></td>
-              <td><code>/api/intake/sessions/{session_id}/process-reports</code></td>
-              <td>Path parameter</td>
-              <td>Extracted text metadata and artifact filenames</td>
-              <td>Stored separately from MRI arrays and features</td>
-            </tr>
-            <tr>
-              <td><code>GET</code></td>
-              <td><code>/api/intake/sessions/{session_id}/download_bids</code></td>
-              <td>Path parameter</td>
-              <td><code>application/zip</code> BIDS archive download</td>
-              <td>Available only for converted BIDS outputs</td>
-            </tr>
-            <tr>
-              <td><code>GET</code></td>
-              <td><code>/api/intake/sessions/{session_id}/artifacts/{filename}</code></td>
-              <td>Path parameter</td>
-              <td>Extracted report artifact bytes</td>
-              <td>Path-traversal protected</td>
-            </tr>
-            <tr>
-              <td><code>GET</code></td>
-              <td><code>/</code>, <code>/index.html</code>, <code>/styles.css</code>, <code>/app.js</code>, <code>/website_design.html</code></td>
-              <td>Static routes</td>
-              <td>Dashboard UI assets &amp; retirement notice</td>
-              <td>Served with <code>script-src 'self'; style-src 'self'</code></td>
-            </tr>
-          </tbody>
-        </table>
       </div>
     </section>
-  </div>
+
+    <section class="surface-card demo-hide" id="upload">
+      <div class="panel-head">
+        <div>
+          <h3>Upload &amp; stage MRI files</h3>
+          <p class="panel-subcopy">Stage BIDS archives, DICOM series, or radiology reports in the local workspace.</p>
+        </div>
+        <span class="panel-badge badge-neutral">Local workspace only</span>
+      </div>
+
+      <fieldset class="participant-fields demo-hide" id="participantDetails">
+        <legend>Participant details (optional, record only)</legend>
+        <label for="participantAge">Age (years)
+          <input id="participantAge" type="number" min="1" max="119" step="0.1">
+        </label>
+        <label for="participantSex">Sex
+          <select id="participantSex">
+            <option value="">Not provided</option>
+            <option value="female">Female</option>
+            <option value="male">Male</option>
+            <option value="other">Other</option>
+            <option value="unknown">Unknown</option>
+          </select>
+        </label>
+        <label for="participantSite">Site
+          <input id="participantSite" type="text" maxlength="100">
+        </label>
+        <label for="participantScanner">Scanner
+          <input id="participantScanner" type="text" maxlength="100">
+        </label>
+      </fieldset>
+
+      <div class="intake-grid">
+        <article class="intake-option">
+          <h4>Complete MRI session ZIP</h4>
+          <p>Upload one ZIP containing a BIDS subject session with BOLD, JSON sidecar, and T1w MRI.</p>
+          <label class="file-picker">Choose session ZIP
+            <input id="sessionZipInput" type="file" accept=".zip,application/zip">
+          </label>
+          <button class="primary-button" id="uploadZipButton" type="button">Upload &amp; validate</button>
+        </article>
+
+        <article class="intake-option">
+          <h4>DICOM or scan files</h4>
+          <p>Upload DICOM or NIfTI files to inspect series metadata locally.</p>
+          <label class="file-picker">Choose scan files
+            <input id="scanFilesInput" type="file" multiple accept=".zip,.nii,.gz,.dcm,.ima,.json,.tsv,.bval,.bvec,.txt,.csv">
+          </label>
+          <button class="secondary-button" id="uploadFilesButton" type="button">Upload &amp; inspect</button>
+        </article>
+
+        <article class="intake-option">
+          <h4>Radiology report</h4>
+          <p>Upload PDF, JPEG, or PNG reports for isolated local text extraction.</p>
+          <label class="file-picker">Choose report files
+            <input id="reportFilesInput" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+          </label>
+          <button class="secondary-button" id="uploadReportsButton" type="button">Upload &amp; extract</button>
+        </article>
+      </div>
+
+      <div class="existing-sessions-bar" id="existingSessionsBar">
+        <label for="existingSessionSelect">Staged session</label>
+        <select id="existingSessionSelect">
+          <option value="">Select a staged session</option>
+        </select>
+        <button class="secondary-button" id="resumeSessionButton" type="button">Inspect session</button>
+      </div>
+
+      <div class="dicom-workbench hidden" id="dicomWorkbench">
+        <div class="dicom-workbench-head">
+          <div>
+            <h4 id="dicomWorkbenchTitle">Inspect series &amp; BIDS conversion</h4>
+            <p class="panel-subcopy" id="dicomSessionInfo">Select one T1w series and one or more BOLD series.</p>
+          </div>
+          <button class="ghost-button" id="closeDicomWorkbench" type="button">Close</button>
+        </div>
+        <div class="dicom-series-table-container">
+          <table class="dicom-table" id="dicomSeriesTable">
+            <thead>
+              <tr>
+                <th>Series #</th>
+                <th>CRC</th>
+                <th>Description</th>
+                <th>Images</th>
+                <th>Dimensions</th>
+                <th>Modality</th>
+                <th>TR (s)</th>
+                <th>Candidate</th>
+                <th>T1w</th>
+                <th>BOLD</th>
+              </tr>
+            </thead>
+            <tbody id="dicomSeriesTableBody"></tbody>
+          </table>
+        </div>
+        <div class="dicom-config-box">
+          <div class="dicom-form-row">
+            <label for="bidsSubjectInput">BIDS subject ID
+              <input type="text" id="bidsSubjectInput" placeholder="sub-001" value="sub-001">
+            </label>
+            <label for="bidsSessionInput">Session ID (optional)
+              <input type="text" id="bidsSessionInput" placeholder="ses-01" value="">
+            </label>
+          </div>
+          <div class="dicom-confirm-row hidden" id="dicomConfirmRow">
+            <label class="checkbox-label" for="dicomConfirmCheckbox">
+              <input type="checkbox" id="dicomConfirmCheckbox">
+              <span>Confirm ambiguous series classification: <span id="dicomAmbiguityText"></span></span>
+            </label>
+          </div>
+          <div class="dicom-actions">
+            <button class="primary-button" id="convertDicomButton" type="button">Convert to BIDS</button>
+            <button class="secondary-button" id="inspectDicomAgainButton" type="button">Re-inspect</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="intake-progress hidden" id="intakeProgress" aria-live="polite">Ready.</div>
+      <div class="intake-result hidden" id="intakeResult">
+        <div class="intake-result-head">
+          <strong id="intakeResultTitle">Intake result</strong>
+          <button class="ghost-button" id="closeIntakeResult" type="button">Close</button>
+        </div>
+        <p class="intake-metadata-summary" id="intakeMetadataSummary"></p>
+        <pre id="intakeResultText"></pre>
+        <div id="intakeArtifactLinks" class="intake-artifacts"></div>
+        <div class="upload-run hidden" id="uploadRunBox">
+          <button class="secondary-button" id="runUploadButton" type="button">Run pipeline on upload</button>
+          <p id="uploadRunStatus" aria-live="polite"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ======================================================================
+       PAGE 2: RUN RESULTS (STAGES, QC, CONNECTIVITY)
+       ====================================================================== -->
+  <section id="tab-results" class="tab-content">
+    <div class="page-intro">
+      <h2>Run results</h2>
+      <p>Inspect stage verification, motion and registration quality control, and CC200 connectivity.</p>
+    </div>
+
+    <section class="surface-card" id="resultsClassifier">
+      <div class="panel-head">
+        <div>
+          <h3>Classifier</h3>
+          <p class="panel-subcopy demo-only" id="resultsClassifierDemoNote">Classifier runs locally only.</p>
+        </div>
+      </div>
+
+      <div class="classifier-body demo-hide" id="resultsClassifierLocalView">
+        <div class="model-info-block">
+          <p id="resultsModelPredictionStatus">Model not run</p>
+          <div id="resultsModelOutput" class="model-output-detail">No prediction recorded.</div>
+        </div>
+        <div class="model-gauges">
+          <div class="gauge-unit">
+            <span>ADHD-like pattern</span>
+            <strong id="resultsProbAdhd">Model not run</strong>
+          </div>
+          <div class="gauge-unit">
+            <span>Neurotypical pattern</span>
+            <strong id="resultsProbCtrl">Model not run</strong>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="surface-card" id="verification">
+      <div class="panel-head">
+        <div>
+          <h3>Pipeline verification</h3>
+          <p class="panel-subcopy">Stage outcomes and correlation recovery checks from the latest synthetic run.</p>
+        </div>
+        <span class="panel-badge badge-neutral" id="verificationBadge">Pending backend</span>
+      </div>
+
+      <div class="summary-grid">
+        <div class="summary-item">
+          <span class="summary-label">Synthetic pipeline</span>
+          <strong class="summary-value" id="verifPipelineStatus">—</strong>
+        </div>
+        <div class="summary-item">
+          <span class="summary-label">Real MRI processing</span>
+          <strong class="summary-value locked" id="verifRealDataStatus">—</strong>
+        </div>
+        <div class="summary-item">
+          <span class="summary-label">Parcellation atlas</span>
+          <strong class="summary-value" id="verifAtlasStatus">—</strong>
+        </div>
+        <div class="summary-item">
+          <span class="summary-label">Feature contract</span>
+          <strong class="summary-value" id="verifFeaturesStatus">—</strong>
+        </div>
+        <div class="summary-item">
+          <span class="summary-label">Positive pair recovery</span>
+          <strong class="summary-value" id="verifCorrPos">—</strong>
+        </div>
+        <div class="summary-item">
+          <span class="summary-label">Negative pair recovery</span>
+          <strong class="summary-value" id="verifCorrNeg">—</strong>
+        </div>
+      </div>
+
+      <details class="tech-details">
+        <summary>Technical details</summary>
+        <div class="tech-details-body">
+          <h4>23 pipeline stages</h4>
+          <div class="stage-mini-list" id="stageListWrap">
+            <div class="empty-cell">Backend not connected. Stage verification loads when connected.</div>
+          </div>
+
+          <div class="verif-metrics-grid">
+            <div class="verif-metric-card">
+              <div class="verif-card-title">Slice-timing correction (<span id="verifStcBadge">—</span>)</div>
+              <div class="verif-card-body">
+                <div><span>Source</span><strong id="verifStcSource">—</strong></div>
+                <div><span>Status</span><strong id="verifStcStatus">—</strong></div>
+                <div><span>TR / slices</span><strong><span id="verifStcTr">—</span> / <span id="verifStcSliceCount">—</span></strong></div>
+                <div><span>Direction / ref</span><strong><span id="verifStcDirection">—</span> / <span id="verifStcRefTime">—</span></strong></div>
+                <div><span>Method / slices</span><strong><span id="verifStcInterp">—</span> / <span id="verifStcCorrectedSlices">—</span></strong></div>
+                <div><span>Metrics</span><strong id="verifStcMetrics">—</strong></div>
+                <div><span>Real-data gate</span><strong id="verifStcAuthStatus">—</strong></div>
+              </div>
+              <ul class="auth-blockers-list" id="verifStcWarnings"></ul>
+            </div>
+
+            <div class="verif-metric-card">
+              <div class="verif-card-title">Distortion correction (<span id="verifSdcBadge">—</span>)</div>
+              <div class="verif-card-body">
+                <div><span>Source</span><strong id="verifSdcSource">—</strong></div>
+                <div><span>Status</span><strong id="verifSdcStatus">—</strong></div>
+                <div><span>Association</span><strong id="verifSdcAssoc">—</strong></div>
+                <div><span>PE / readout</span><strong id="verifSdcPe">—</strong></div>
+                <div><span>External tools</span><strong id="verifSdcTools">—</strong></div>
+                <div><span>PEPOLAR tools</span><strong id="verifSdcPepolarStatus">—</strong></div>
+                <div><span>Jacobian / metrics</span><strong><span id="verifSdcJacobian">—</span> · <span id="verifSdcMetrics">—</span></strong></div>
+                <div><span>Real-data gate</span><strong id="verifSdcAuthStatus">—</strong></div>
+              </div>
+              <ul class="auth-blockers-list" id="verifSdcWarnings"></ul>
+            </div>
+          </div>
+
+          <div class="verif-subpanel">
+            <div class="verif-card-title">Defacing &amp; privacy (<span id="verifDefaceBadge">—</span>)</div>
+            <div class="verif-card-body">
+              <div><span>Source</span><strong id="verifDefaceSource">—</strong></div>
+              <div><span>Status / privacy</span><strong><span id="verifDefaceStatus">—</span> / <span id="verifDefacePrivacyStatus">—</span></strong></div>
+              <div><span>Algorithm / version</span><strong><span id="verifDefaceAlgo">—</span> (<span id="verifDefaceVersion">—</span>)</strong></div>
+              <div><span>Modality / mask</span><strong><span id="verifDefaceModality">—</span> / <span id="verifDefaceMask">—</span></strong></div>
+              <div><span>Validation / metadata</span><strong><span id="verifDefaceOutputVal">—</span> / <span id="verifDefaceMetaStatus">—</span></strong></div>
+              <div><span>Hashes / review</span><strong><span id="verifDefaceHashes">—</span> · <span id="verifDefaceManualReview">—</span></strong></div>
+            </div>
+            <ul class="auth-blockers-list" id="verifDefaceWarnings"></ul>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <section class="surface-card" id="qc">
+      <div class="panel-head">
+        <div>
+          <h3 id="selectedRunTitle">Quality control — No run selected</h3>
+          <p class="panel-subcopy" id="selectedRunSub">Select a synthetic cohort to inspect quality control metrics and overlays.</p>
+        </div>
+        <div class="section-actions">
+          <label for="subjectSelect" class="sr-only">Subject</label>
+          <select id="subjectSelect" disabled>
+            <option value="">No subject loaded</option>
+          </select>
+          <span class="panel-badge badge-neutral" id="qcStudioBadge">No data</span>
+        </div>
+      </div>
+
+      <div class="metric-row" id="subjectMetrics">
+        <div class="metric-card"><span>Runtime</span><strong id="metricRuntime">—</strong></div>
+        <div class="metric-card"><span>Mean FD</span><strong id="metricMeanFd">—</strong></div>
+        <div class="metric-card"><span>Max FD</span><strong id="metricMaxFd">—</strong></div>
+      </div>
+
+      <div class="qc-image-grid" id="qcImages">
+        <div class="qc-empty-state">No quality-control images loaded.</div>
+      </div>
+
+      <div class="fd-chart-wrap">
+        <div class="roi-inspect-head">
+          <span>Framewise displacement (mm per volume)</span>
+          <strong id="fdSummaryText">—</strong>
+        </div>
+        <canvas id="fdChart" width="600" height="150"></canvas>
+      </div>
+
+      <details class="tech-details">
+        <summary>Technical details</summary>
+        <div class="tech-details-body">
+          <div class="metric-row">
+            <div class="metric-card"><span>Peak RSS memory</span><strong id="metricPeakMem">—</strong></div>
+          </div>
+          <div class="qc-facts-grid" id="qcFacts">
+            <div class="qc-empty-state">No technical subject parameters loaded.</div>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <section class="surface-card" id="connectome">
+      <div class="panel-head">
+        <div>
+          <h3>Functional connectivity &amp; BOLD series</h3>
+          <p class="panel-subcopy">Hover a matrix cell to read its Fisher-z correlation, or click to load its regional BOLD series.</p>
+        </div>
+        <span class="panel-badge badge-neutral" id="matrixRange">No connectivity matrix loaded</span>
+      </div>
+
+      <div class="conn-workspace">
+        <div class="heatmap-container">
+          <canvas id="heatmapCanvas" width="400" height="400"></canvas>
+          <div class="heatmap-controls">
+            <span>200 × 200 CC200 matrix</span>
+            <div class="heat-legend-row">
+              <span>Fisher-z</span>
+              <div class="heat-legend-bar"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="roi-inspect-box">
+          <div class="roi-select-row">
+            <label for="roiSelect">Region of interest</label>
+            <select id="roiSelect" disabled></select>
+          </div>
+          <div class="roi-inspect-head">
+            <span id="inspectPairText">No connectivity data loaded</span>
+            <strong id="inspectValText">—</strong>
+          </div>
+
+          <canvas id="timeseriesCanvas" width="520" height="160"></canvas>
+          <p class="timeseries-note" id="timeseriesNote">Select a cohort and click any matrix cell or pick an ROI.</p>
+        </div>
+      </div>
+    </section>
+  </section>
+
+  <!-- ======================================================================
+       PAGE 3: GOVERNANCE
+       ====================================================================== -->
+  <section id="tab-governance" class="tab-content">
+    <div class="page-intro">
+      <h2>Governance</h2>
+      <p>Real-participant processing remains locked until institutional authorization is granted.</p>
+    </div>
+
+    <section class="surface-card" id="authorization">
+      <div class="panel-head">
+        <div>
+          <h3>Research authorization</h3>
+          <p class="panel-subcopy">Only synthetic data execution is permitted under the current register state.</p>
+        </div>
+        <span class="panel-badge badge-amber" id="authBadge">Pending backend</span>
+      </div>
+
+      <div class="summary-grid">
+        <div class="summary-item">
+          <span class="summary-label">Execution policy</span>
+          <strong class="summary-value" id="authExecPolicy">—</strong>
+        </div>
+        <div class="summary-item">
+          <span class="summary-label">Authorization status</span>
+          <strong class="summary-value locked" id="authOverallState">—</strong>
+        </div>
+        <div class="summary-item">
+          <span class="summary-label">Target dataset</span>
+          <strong class="summary-value" id="authDatasetStatus">—</strong>
+        </div>
+      </div>
+
+      <details class="tech-details">
+        <summary>Technical details</summary>
+        <div class="tech-details-body">
+          <div class="summary-grid">
+            <div class="summary-item">
+              <span class="summary-label">HMAC signature</span>
+              <strong class="summary-value" id="authSignatureStatus">—</strong>
+            </div>
+            <div class="summary-item">
+              <span class="summary-label">Approval reference</span>
+              <strong class="summary-value" id="authApprovalRef">—</strong>
+            </div>
+            <div class="summary-item">
+              <span class="summary-label">Evidence expiry / pending</span>
+              <strong class="summary-value"><span id="authExpiryStatus">—</span> (<span id="statPendingCount">—</span> pending)</strong>
+            </div>
+          </div>
+
+          <div class="auth-blockers-box">
+            <div class="auth-blockers-head">
+              <strong>Evidence readiness (<span id="authReadinessStateBadge">—</span>) &amp; blockers</strong>
+            </div>
+            <div class="summary-grid">
+              <div class="summary-item"><span class="summary-label">IEC evidence</span><strong class="summary-value" id="authReadinessIec">—</strong></div>
+              <div class="summary-item"><span class="summary-label">Dataset DUA</span><strong class="summary-value" id="authReadinessDua">—</strong></div>
+              <div class="summary-item"><span class="summary-label">Institutional sign-off</span><strong class="summary-value" id="authReadinessInst">—</strong></div>
+              <div class="summary-item"><span class="summary-label">Privacy / InfoSec</span><strong class="summary-value" id="authReadinessPrivacy">—</strong></div>
+              <div class="summary-item"><span class="summary-label">Participant scope</span><strong class="summary-value" id="authReadinessParticipant">—</strong></div>
+              <div class="summary-item"><span class="summary-label">Protocol / expiry</span><strong class="summary-value" id="authReadinessProtocolExpiry">—</strong></div>
+            </div>
+            <ul class="auth-blockers-list" id="authBlockersList">
+              <li>Connect backend to inspect authorization blockers.</li>
+            </ul>
+            <ul class="auth-blockers-list" id="authReadinessOutstanding"></ul>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <section class="surface-card" id="pilot-readiness">
+      <div class="panel-head">
+        <div>
+          <h3>Pilot readiness</h3>
+          <p class="panel-subcopy">Synthetic feasibility rehearsal only; real participant scans remain blocked.</p>
+        </div>
+        <span class="panel-badge badge-amber" id="pilotAuthBadge">Not authorized for real MRI</span>
+      </div>
+
+      <div class="qc-banner">
+        <strong id="pilotPersistentWarning">REAL-DATA PILOT BLOCKED — INSTITUTIONAL AUTHORIZATION NOT GRANTED</strong>
+      </div>
+
+      <div class="summary-grid">
+        <div class="summary-item">
+          <span class="summary-label">Pilot slots</span>
+          <strong class="summary-value" id="pilotSlotsCount">—</strong>
+        </div>
+        <div class="summary-item">
+          <span class="summary-label">Synthetic execution</span>
+          <strong class="summary-value" id="pilotSynthStatus">—</strong>
+        </div>
+        <div class="summary-item">
+          <span class="summary-label">Real-data auth</span>
+          <strong class="summary-value locked" id="pilotAuthStatus">—</strong>
+        </div>
+      </div>
+
+      <details class="tech-details">
+        <summary>Technical details</summary>
+        <div class="tech-details-body">
+          <div class="summary-grid">
+            <div class="summary-item">
+              <span class="summary-label">QC thresholds</span>
+              <strong class="summary-value" id="pilotQcSummary">—</strong>
+            </div>
+            <div class="summary-item">
+              <span class="summary-label">Latest dry run</span>
+              <strong class="summary-value" id="pilotResourceSummary">—</strong>
+            </div>
+            <div class="summary-item">
+              <span class="summary-label">External tools</span>
+              <strong class="summary-value" id="pilotToolsSummary">—</strong>
+            </div>
+          </div>
+
+          <div class="auth-blockers-box">
+            <div class="auth-blockers-head">
+              <strong>Missing tools &amp; readiness notes</strong>
+            </div>
+            <ul class="auth-blockers-list" id="pilotToolWarningsList">
+              <li>Waiting for backend pilot readiness report.</li>
+            </ul>
+          </div>
+
+          <div class="table-wrap">
+            <table class="run-table" id="pilotSlotsTable">
+              <thead>
+                <tr>
+                  <th>Slot</th>
+                  <th>Real-data auth</th>
+                  <th>Synthetic run</th>
+                  <th>STC</th>
+                  <th>SDC</th>
+                  <th>Defacing</th>
+                  <th>Features / QC</th>
+                  <th>Runtime / RSS / Notes</th>
+                </tr>
+              </thead>
+              <tbody id="pilotSlotsBody">
+                <tr><td colspan="8" class="empty-cell">No pilot slot data loaded.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </details>
+    </section>
+  </section>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
