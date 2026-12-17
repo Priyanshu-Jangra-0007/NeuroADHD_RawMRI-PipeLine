@@ -132,6 +132,24 @@ body.is-demo .demo-only{display:block}
   flex-wrap:wrap;
 }
 
+.brand{
+  display:flex;
+  align-items:center;
+  gap:.65rem;
+}
+
+.brand-logo-dark{
+  display:none;
+  width:36px;
+  height:36px;
+  object-fit:contain;
+  flex-shrink:0;
+}
+
+:root[data-theme="dark"] .brand-logo-dark{
+  display:block;
+}
+
 .brand h1{
   margin:0;
   font-size:1.125rem;
