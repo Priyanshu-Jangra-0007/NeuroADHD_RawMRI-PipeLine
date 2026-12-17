@@ -2048,7 +2048,10 @@ function bindEvents() {
   });
   $("runUploadButton")?.addEventListener("click", runUpload);
   $("closeIntakeResult")?.addEventListener("click", () => $("intakeResult")?.classList.add("hidden"));
-  $("refreshRuns")?.addEventListener("click", refreshRuns);
+  $("refreshRuns")?.addEventListener("click", () => {
+    clearSelectedRun();
+    refreshRuns();
+  });
   $("toggleRunsButton")?.addEventListener("click", () => {
     state.showAllRuns = !state.showAllRuns;
     renderRuns();
@@ -2076,13 +2079,6 @@ function bindEvents() {
   });
   $("closeRunLog")?.addEventListener("click", () => $("runLogPanel")?.classList.add("hidden"));
   $("themeToggle")?.addEventListener("click", () => toggleTheme());
-  document.addEventListener("click", (event) => {
-    if (activeTabName !== "overview" || !state.selectedRunId) return;
-    const target = event?.target;
-    if (!target || typeof target.closest !== "function") return;
-    if (target.closest("#runs, #classifier, .app-header")) return;
-    clearSelectedRun();
-  });
   if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
     window.addEventListener("scroll", saveScrollPosition, { passive: true });
     window.addEventListener("pagehide", saveScrollPosition);

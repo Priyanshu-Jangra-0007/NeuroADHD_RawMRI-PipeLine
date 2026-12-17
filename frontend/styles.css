@@ -565,6 +565,8 @@ select option{
   color:var(--text);
 }
 .secondary-button:hover:not(:disabled){background:var(--surface-elev)}
+.icon-button{min-width:40px;padding:.5rem .65rem}
+.icon-button svg{display:block}
 
 .ghost-button{
   border:1px solid transparent;
