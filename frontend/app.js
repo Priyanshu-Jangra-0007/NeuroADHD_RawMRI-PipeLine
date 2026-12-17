@@ -18,6 +18,7 @@ const state = {
   lastTimeseriesEmptyMsg: "No ROI time series loaded",
   lastFdSeries: null,
   showAllRuns: false,
+  activePollTimer: null,
   initialized: false,
 };
 
@@ -1103,32 +1104,58 @@ async function refreshSelectedCohort() {
       cohort.status === "TERMINATED";
 
     let currentStageNum = null;
+    let currentStageTitle = "";
     if (logData?.available && logData.text) {
-      const stageMatches = Array.from(String(logData.text).matchAll(/\[Stage\s+(\d+)\/23\]/g));
+      const stageMatches = Array.from(String(logData.text).matchAll(/\[Stage\s+(\d+)\/23\]\s*([^\n]*)/g));
       if (stageMatches.length) {
-        const parsed = Number(stageMatches[stageMatches.length - 1][1]);
+        const last = stageMatches[stageMatches.length - 1];
+        const parsed = Number(last[1]);
         if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 23) {
           currentStageNum = parsed;
+          currentStageTitle = String(last[2] || "").replace(/\.{3}$/, "").trim();
         }
       }
     }
 
-    let pct = total ? Math.round((done / total) * 100) : 0;
-    if (!terminal && total > 0 && currentStageNum !== null && done + failed < total) {
-      const stageFraction = Math.min(22, currentStageNum) / 23;
-      pct = Math.min(99, Math.round(((done + failed + stageFraction) / total) * 100));
-    }
+    const cohortPct = total ? Math.round((done / total) * 100) : 0;
+    const stagePct = terminal && done === total
+      ? 100
+      : currentStageNum !== null
+        ? Math.round((currentStageNum / 23) * 100)
+        : 0;
     const procLabel = procData?.status ? ` · proc=${procData.status}` : "";
-    const stageLabel = currentStageNum !== null ? ` · Stage ${currentStageNum}/23` : "";
 
     if ($("runnerStepper")) $("runnerStepper").classList.remove("is-hidden");
     if ($("stepStageName")) {
       $("stepStageName").textContent = terminal
         ? `Cohort ${cohort.status} (${done}/${total} subjects${procLabel})`
-        : `Executing cohort (${done}/${total} subjects completed${stageLabel}${procLabel})`;
+        : `Executing cohort (${done}/${total} subjects completed${procLabel})`;
     }
-    if ($("stepPct")) $("stepPct").textContent = `${pct}%`;
-    if ($("stepProgressBar")) $("stepProgressBar").value = pct;
+    if ($("stepPct")) $("stepPct").textContent = `${cohortPct}%`;
+    if ($("stepProgressBar")) $("stepProgressBar").value = cohortPct;
+
+    if ($("stepSubStageName")) {
+      $("stepSubStageName").textContent = terminal && done === total
+        ? "Stage 23/23 · Completed"
+        : currentStageNum !== null
+          ? `Stage ${currentStageNum}/23${currentStageTitle ? ` · ${currentStageTitle}` : ""}`
+          : "Stage 0/23 · Starting";
+    }
+    if ($("stepSubStagePct")) $("stepSubStagePct").textContent = `${stagePct}%`;
+    if ($("stepSubStageBar")) $("stepSubStageBar").value = stagePct;
+
+    if (state.activePollTimer) {
+      clearTimeout(state.activePollTimer);
+      state.activePollTimer = null;
+    }
+    if (!terminal && typeof setTimeout === "function" && !state.health?.demo_mode) {
+      state.activePollTimer = setTimeout(() => {
+        refreshSelectedCohort();
+      }, 1000);
+      if (state.activePollTimer && typeof state.activePollTimer.unref === "function") {
+        state.activePollTimer.unref();
+      }
+    }
     if ($("stepLogBox")) {
       if (logData?.available && logData.text) {
         const lines = String(logData.text).trim().split("\n");
