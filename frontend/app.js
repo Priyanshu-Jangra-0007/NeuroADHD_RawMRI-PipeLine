@@ -132,7 +132,20 @@ function applyTheme(theme, persist = false) {
   return normalized;
 }
 
+let themeTransitionTimer = null;
+
 function toggleTheme() {
+  if (typeof document !== "undefined" && document.documentElement?.classList) {
+    document.documentElement.classList.add("theme-transitioning");
+    if (themeTransitionTimer) clearTimeout(themeTransitionTimer);
+    if (typeof setTimeout === "function") {
+      themeTransitionTimer = setTimeout(() => {
+        document.documentElement?.classList?.remove("theme-transitioning");
+        themeTransitionTimer = null;
+      }, 320);
+      if (typeof themeTransitionTimer.unref === "function") themeTransitionTimer.unref();
+    }
+  }
   return applyTheme(getCurrentTheme() === "dark" ? "light" : "dark", true);
 }
 
