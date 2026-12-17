@@ -56,23 +56,23 @@ function getCurrentTheme() {
 function getChartPalette() {
   if (getCurrentTheme() === "dark") {
     return {
-      bg: "#101829",
-      emptyBg: "#0b1220",
-      border: "#22314a",
-      grid: "#22314a",
-      axisText: "#94a6c2",
-      primaryLine: "#6c9dff",
-      secondaryLine: "#58d5e6",
+      bg: "#1c1c1e",
+      emptyBg: "#141416",
+      border: "#2c2c2e",
+      grid: "#2c2c2e",
+      axisText: "#8e8e93",
+      primaryLine: "#7da4cc",
+      secondaryLine: "#86b89e",
     };
   }
   return {
     bg: "#ffffff",
-    emptyBg: "#f7f9fc",
-    border: "#d9e2ec",
-    grid: "#e4eaf0",
-    axisText: "#60738c",
-    primaryLine: "#0879aa",
-    secondaryLine: "#087f8e",
+    emptyBg: "#f5f5f7",
+    border: "#d2d2d7",
+    grid: "#e5e5ea",
+    axisText: "#6e6e73",
+    primaryLine: "#3b6998",
+    secondaryLine: "#246a47",
   };
 }
 
@@ -83,7 +83,7 @@ function syncThemeToggleUi(theme) {
     btn.setAttribute("aria-label", isDark ? "Switch to light mode" : "Switch to dark mode");
     btn.setAttribute("aria-pressed", isDark ? "true" : "false");
   }
-  if ($("themeToggleIcon")) $("themeToggleIcon").textContent = isDark ? "☀️" : "🌙";
+  if ($("themeToggleIcon")) $("themeToggleIcon").textContent = "";
   if ($("themeToggleLabel")) $("themeToggleLabel").textContent = isDark ? "Light" : "Dark";
 }
 
@@ -199,7 +199,9 @@ function switchView(tabName) {
   if (typeof document === "undefined") return;
   document.querySelectorAll(".tab-content").forEach((el) => el.classList.remove("active"));
   document.querySelectorAll(".view-tab[data-switch-tab]").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.switchTab === tabName);
+    const isActive = btn.dataset.switchTab === tabName;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-selected", isActive ? "true" : "false");
   });
   const targetTab = $(`tab-${tabName}`);
   if (targetTab) targetTab.classList.add("active");
@@ -277,6 +279,9 @@ function clearSubjectView() {
 
 function setOfflineState(reason = "Backend not connected") {
   state.backendConnected = false;
+  if (typeof document !== "undefined" && document.body?.classList) {
+    document.body.classList.remove("is-demo");
+  }
   state.health = null;
   state.runs = [];
   state.selectedRunId = null;
@@ -374,6 +379,10 @@ function setOnlineState(health) {
   const safePolicy =
     health.real_data_authorized === false && health.execution_policy === "STRICTLY_SYNTHETIC_ONLY";
 
+  if (typeof document !== "undefined" && document.body?.classList) {
+    document.body.classList.toggle("is-demo", Boolean(safePolicy && health.demo_mode === true));
+  }
+
   if (safePolicy && health.demo_mode === true) {
     if ($("demoBanner")) $("demoBanner").classList.remove("is-hidden");
     if ($("serverStatus")) $("serverStatus").textContent = "DEMO (saved synthetic results)";
@@ -416,7 +425,7 @@ function setOnlineState(health) {
 
 function updateStats() {
   if ($("kpiRuns")) $("kpiRuns").textContent = String(state.runs.length);
-  if ($("kpiRunsDesc")) $("kpiRunsDesc").textContent = "Loaded from /api/runs";
+  if ($("kpiRunsDesc")) $("kpiRunsDesc").textContent = "Saved synthetic cohorts";
   const completedSubjects = state.runs.reduce((sum, item) => sum + (item.succeeded || 0), 0);
   if ($("kpiSubjects")) $("kpiSubjects").textContent = String(completedSubjects);
   if ($("kpiSubjectsDesc")) $("kpiSubjectsDesc").textContent = "Completed synthetic subjects";
@@ -1088,8 +1097,11 @@ async function refreshAuthorizationStatus() {
     if ($("authBadge")) $("authBadge").textContent = auth.badge || "REAL DATA PROCESSING LOCKED";
 
     const blockersList = $("authBlockersList");
-    if (blockersList && Array.isArray(auth.blockers)) {
-      blockersList.innerHTML = auth.blockers.map((b) => `<li>${escapeHtml(b)}</li>`).join("");
+    const uniqueBlockers = Array.isArray(auth.blockers)
+      ? Array.from(new Set(auth.blockers.map((b) => String(b).trim()).filter(Boolean)))
+      : [];
+    if (blockersList) {
+      blockersList.innerHTML = uniqueBlockers.map((b) => `<li>${escapeHtml(b)}</li>`).join("");
     }
 
     const readiness = auth.evidence_readiness || readinessDirect;
@@ -1107,7 +1119,10 @@ async function refreshAuthorizationStatus() {
       }
       const outList = $("authReadinessOutstanding");
       if (outList && Array.isArray(readiness.outstanding_requirements)) {
-        outList.innerHTML = readiness.outstanding_requirements.map((req) => `<li>${escapeHtml(req)}</li>`).join("");
+        const seen = new Set(uniqueBlockers);
+        const uniqueOut = Array.from(new Set(readiness.outstanding_requirements.map((r) => String(r).trim()).filter(Boolean)))
+          .filter((r) => !seen.has(r));
+        outList.innerHTML = uniqueOut.map((req) => `<li>${escapeHtml(req)}</li>`).join("");
       }
     }
   } catch (err) {

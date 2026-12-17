@@ -441,7 +441,7 @@ Object.defineProperty(global.window, "localStorage", {
 });
 const app = require(path.resolve(process.argv[2]));
 assert.strictEqual(app.getCurrentTheme(), "dark");
-assert.strictEqual(app.getChartPalette().bg, "#101829");
+assert.strictEqual(app.getChartPalette().bg, "#1c1c1e");
 app.toggleTheme();
 assert.strictEqual(attrs["data-theme"], "light");
 assert.strictEqual(store.neuroadhd_theme, "light");
@@ -460,3 +460,37 @@ assert.strictEqual(elMap.themeToggle.attrs["aria-pressed"], "true");
         check=False,
     )
     assert proc.returncode == 0, f"Dark mode node test failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+
+
+def test_apple_design_pages_clean_copy_and_demo_hiding() -> None:
+    """Verify 3-page layout, removed internal codes/API paths, collapsed technical details, and demo hiding."""
+    index_text = INDEX_HTML.read_text(encoding="utf-8")
+    css_text = (FRONTEND_DIR / "styles.css").read_text(encoding="utf-8")
+
+    # 3 pages
+    for tab_id in ("tab-overview", "tab-results", "tab-governance"):
+        assert f'id="{tab_id}"' in index_text
+    assert "/api/" not in index_text
+    assert "DEC-STC-01" not in index_text
+    assert "DEC-SDC-02" not in index_text
+    for eyebrow in ("POC V2 ENGINE", "ARCHITECTURE ORDER", "FAIL-CLOSED GOVERNANCE GATE"):
+        assert eyebrow not in index_text
+
+    # Accessibility & responsive media queries
+    for rule in (
+        "prefers-reduced-motion",
+        "prefers-reduced-transparency",
+        "prefers-contrast",
+        ":focus-visible",
+        "@media (max-width:768px)",
+        "body.is-demo .demo-hide",
+    ):
+        assert rule in css_text
+
+    # Demo-hidden sections and classifier one-liner
+    assert 'id="launchRunSection"' in index_text
+    assert 'id="classifierDemoNote"' in index_text
+    assert "Classifier runs locally only." in index_text
+    assert 'id="stageListWrap"' in index_text
+    assert "<details class=\"tech-details\">" in index_text
+
