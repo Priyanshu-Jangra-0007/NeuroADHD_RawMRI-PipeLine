@@ -568,6 +568,33 @@
         </div>
       </div>
     </section>
+
+    <section class="surface-card" id="resultsClassifier">
+      <div class="panel-head">
+        <div>
+          <h3>Classifier</h3>
+          <p class="panel-subcopy demo-hide">Research use only; probabilities appear only when the local model runs.</p>
+          <p class="panel-subcopy demo-only" id="resultsClassifierDemoNote">Classifier runs locally only.</p>
+        </div>
+      </div>
+
+      <div class="classifier-body demo-hide" id="resultsClassifierLocalView">
+        <div class="model-info-block">
+          <p id="resultsModelPredictionStatus">Model not run</p>
+          <div id="resultsModelOutput" class="model-output-detail">No prediction recorded for this subject.</div>
+        </div>
+        <div class="model-gauges">
+          <div class="gauge-unit">
+            <span>ADHD-like pattern</span>
+            <strong id="resultsProbAdhd">Model not run</strong>
+          </div>
+          <div class="gauge-unit">
+            <span>Neurotypical pattern</span>
+            <strong id="resultsProbCtrl">Model not run</strong>
+          </div>
+        </div>
+      </div>
+    </section>
   </section>
 
   <!-- ======================================================================

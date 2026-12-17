@@ -626,21 +626,43 @@ function motionQcSummary(qc) {
 }
 
 function renderModel(prediction) {
-  const statusEl = $("modelPredictionStatus");
-  const adhdEl = $("probAdhd");
-  const ctrlEl = $("probCtrl");
-  const detailEl = $("modelOutput");
+  const targets = [
+    {
+      status: $("modelPredictionStatus"),
+      adhd: $("probAdhd"),
+      ctrl: $("probCtrl"),
+      detail: $("modelOutput"),
+    },
+    {
+      status: $("resultsModelPredictionStatus"),
+      adhd: $("resultsProbAdhd"),
+      ctrl: $("resultsProbCtrl"),
+      detail: $("resultsModelOutput"),
+    },
+  ];
+
+  const applyAll = (statusText, adhdText, ctrlText, detailHtml, detailText) => {
+    for (const t of targets) {
+      if (t.status) t.status.textContent = statusText;
+      if (t.adhd) t.adhd.textContent = adhdText;
+      if (t.ctrl) t.ctrl.textContent = ctrlText;
+      if (t.detail) {
+        if (detailHtml != null) t.detail.innerHTML = detailHtml;
+        else if (detailText != null) t.detail.textContent = detailText;
+      }
+    }
+  };
 
   if (prediction && typeof prediction.status === "string" && prediction.status.startsWith("BLOCKED_")) {
     const degenerate = prediction.status === "BLOCKED_DEGENERATE_SCAN";
-    if (statusEl) statusEl.textContent = degenerate ? "Prediction blocked: degenerate scan" : "Prediction blocked by motion QC";
-    if (adhdEl) adhdEl.textContent = "Blocked";
-    if (ctrlEl) ctrlEl.textContent = "Blocked";
-    if (detailEl) {
-      detailEl.innerHTML = `
-        <div class="model-synthetic-notice">${escapeHtml(prediction.block_reason || "Inference was not allowed for this scan.")}</div>
-        <div class="model-disclaimer">${escapeHtml(motionQcSummary(prediction.motion_qc))}</div>`;
-    }
+    applyAll(
+      degenerate ? "Prediction blocked: degenerate scan" : "Prediction blocked by motion QC",
+      "Blocked",
+      "Blocked",
+      `<div class="model-synthetic-notice">${escapeHtml(prediction.block_reason || "Inference was not allowed for this scan.")}</div>
+       <div class="model-disclaimer">${escapeHtml(motionQcSummary(prediction.motion_qc))}</div>`,
+      null
+    );
     return;
   }
 
@@ -655,35 +677,29 @@ function renderModel(prediction) {
     Number.isFinite(Number(prediction.control_probability));
 
   if (!hasValidProbs) {
-    if (statusEl) statusEl.textContent = "Model not run";
-    if (adhdEl) adhdEl.textContent = "Model not run";
-    if (ctrlEl) ctrlEl.textContent = "Model not run";
-    if (detailEl) {
-      detailEl.textContent =
-        "Model not run. Backend model_prediction is unavailable or classifier inference was not enabled for this run.";
-    }
+    applyAll(
+      "Model not run",
+      "Model not run",
+      "Model not run",
+      null,
+      "Model not run. Backend model_prediction is unavailable or classifier inference was not enabled for this run."
+    );
     return;
   }
 
   const adhdPct = `${(Number(prediction.adhd_probability) * 100).toFixed(1)}%`;
   const ctrlPct = `${(Number(prediction.control_probability) * 100).toFixed(1)}%`;
-
-  if (statusEl) {
-    statusEl.textContent = prediction.class_label
-      ? `Backend output: ${prediction.class_label}`
-      : "Backend classifier prediction loaded";
-  }
-  if (adhdEl) adhdEl.textContent = adhdPct;
-  if (ctrlEl) ctrlEl.textContent = ctrlPct;
-  if (detailEl) {
-    detailEl.innerHTML = `
-      <div class="model-synthetic-notice">Computed from synthetic cohort data only. Not a prediction about any real participant.</div>
-      <div class="model-disclaimer">${escapeHtml(motionQcSummary(prediction.motion_qc))}</div>
-      <div class="model-disclaimer">
-        Mode: ${escapeHtml(prediction.evaluation_mode || "SYNTHETIC_DEMONSTRATION_ONLY")} ·
-        ${escapeHtml(prediction.diagnostic_disclaimer || "Not approved or validated for clinical diagnostic use.")}
-      </div>`;
-  }
+  const statusText = prediction.class_label
+    ? `Backend output: ${prediction.class_label}`
+    : "Backend classifier prediction loaded";
+  const detailHtml = `
+    <div class="model-synthetic-notice">Computed from synthetic cohort data only. Not a prediction about any real participant.</div>
+    <div class="model-disclaimer">${escapeHtml(motionQcSummary(prediction.motion_qc))}</div>
+    <div class="model-disclaimer">
+      Mode: ${escapeHtml(prediction.evaluation_mode || "SYNTHETIC_DEMONSTRATION_ONLY")} ·
+      ${escapeHtml(prediction.diagnostic_disclaimer || "Not approved or validated for clinical diagnostic use.")}
+    </div>`;
+  applyAll(statusText, adhdPct, ctrlPct, detailHtml, null);
 }
 
 function drawLineChart(canvas, values, stroke, yLabel) {
