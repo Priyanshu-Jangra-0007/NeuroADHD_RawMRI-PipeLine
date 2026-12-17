@@ -682,7 +682,7 @@ function renderModel(prediction) {
       "Model not run",
       "Model not run",
       null,
-      "Model not run. Backend model_prediction is unavailable or classifier inference was not enabled for this run."
+      "No prediction recorded for this subject."
     );
     return;
   }
@@ -693,12 +693,8 @@ function renderModel(prediction) {
     ? `Backend output: ${prediction.class_label}`
     : "Backend classifier prediction loaded";
   const detailHtml = `
-    <div class="model-synthetic-notice">Computed from synthetic cohort data only. Not a prediction about any real participant.</div>
-    <div class="model-disclaimer">${escapeHtml(motionQcSummary(prediction.motion_qc))}</div>
-    <div class="model-disclaimer">
-      Mode: ${escapeHtml(prediction.evaluation_mode || "SYNTHETIC_DEMONSTRATION_ONLY")} ·
-      ${escapeHtml(prediction.diagnostic_disclaimer || "Not approved or validated for clinical diagnostic use.")}
-    </div>`;
+    <div class="model-synthetic-notice">Synthetic data only · Not for clinical diagnosis.</div>
+    <div class="model-disclaimer">${escapeHtml(motionQcSummary(prediction.motion_qc))}</div>`;
   applyAll(statusText, adhdPct, ctrlPct, detailHtml, null);
 }
 
