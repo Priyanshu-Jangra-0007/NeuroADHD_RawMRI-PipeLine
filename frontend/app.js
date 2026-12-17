@@ -135,6 +135,53 @@ function applyTheme(theme, persist = false) {
 let themeTransitionTimer = null;
 
 function toggleTheme() {
+  const next = getCurrentTheme() === "dark" ? "light" : "dark";
+  const reducedMotion =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const toggleBtn = $("themeToggle");
+
+  if (
+    typeof document !== "undefined" &&
+    typeof document.startViewTransition === "function" &&
+    typeof window !== "undefined" &&
+    !reducedMotion &&
+    toggleBtn &&
+    typeof toggleBtn.getBoundingClientRect === "function"
+  ) {
+    const rect = toggleBtn.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const endRadius = Math.hypot(
+      Math.max(x, (window.innerWidth || 0) - x),
+      Math.max(y, (window.innerHeight || 0) - y)
+    );
+    const transition = document.startViewTransition(() => {
+      applyTheme(next, true);
+    });
+    if (transition?.ready && typeof document.documentElement?.animate === "function") {
+      transition.ready
+        .then(() => {
+          document.documentElement.animate(
+            {
+              clipPath: [
+                `circle(0px at ${x}px ${y}px)`,
+                `circle(${endRadius}px at ${x}px ${y}px)`,
+              ],
+            },
+            {
+              duration: 420,
+              easing: "cubic-bezier(0.25, 1, 0.5, 1)",
+              pseudoElement: "::view-transition-new(root)",
+            }
+          );
+        })
+        .catch(() => {});
+    }
+    return next;
+  }
+
   if (typeof document !== "undefined" && document.documentElement?.classList) {
     document.documentElement.classList.add("theme-transitioning");
     if (themeTransitionTimer) clearTimeout(themeTransitionTimer);
@@ -146,7 +193,7 @@ function toggleTheme() {
       if (typeof themeTransitionTimer.unref === "function") themeTransitionTimer.unref();
     }
   }
-  return applyTheme(getCurrentTheme() === "dark" ? "light" : "dark", true);
+  return applyTheme(next, true);
 }
 
 const $ = (id) => (typeof document !== "undefined" ? document.getElementById(id) : null);

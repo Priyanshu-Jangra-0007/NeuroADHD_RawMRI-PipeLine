@@ -1158,6 +1158,14 @@ canvas{display:block;max-width:100%;height:auto;border-radius:var(--radius-sm)}
   .run-btn,.primary-button,.secondary-button,.theme-toggle{min-height:44px}
 }
 
+::view-transition-old(root),
+::view-transition-new(root){
+  animation:none;
+  mix-blend-mode:normal;
+}
+::view-transition-old(root){z-index:1}
+::view-transition-new(root){z-index:9999}
+
 :root.theme-transitioning,
 :root.theme-transitioning *{
   transition:background-color 280ms cubic-bezier(0.25,1,0.5,1),color 220ms cubic-bezier(0.25,1,0.5,1),border-color 280ms cubic-bezier(0.25,1,0.5,1),box-shadow 280ms cubic-bezier(0.25,1,0.5,1),filter 280ms ease !important;
