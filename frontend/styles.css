@@ -857,14 +857,23 @@ button:disabled,.run-btn:disabled{
   gap:1rem;
 }
 
-.qc-card{
+.qc-image,.qc-card{
+  margin:0;
+  min-width:0;
   border:1px solid var(--border);
   border-radius:var(--radius-sm);
   background:var(--surface-subtle);
   overflow:hidden;
 }
-.qc-card img{display:block;width:100%;height:auto;background:#000}
-.qc-card-cap{padding:.5rem .75rem;font-size:.8125rem;color:var(--text-soft)}
+.qc-image a{display:block}
+.qc-image img,.qc-card img{
+  display:block;
+  width:100%;
+  max-width:100%;
+  height:auto;
+  background:#000;
+}
+.qc-image figcaption,.qc-card-cap{padding:.5rem .75rem;font-size:.8125rem;color:var(--text-soft)}
 .qc-empty-state{padding:1.25rem;text-align:center;color:var(--text-muted);font-size:.875rem;border:1px dashed var(--border);border-radius:var(--radius-sm)}
 
 .fd-chart-wrap,.roi-inspect-box,.heatmap-container{

@@ -493,4 +493,5 @@ def test_apple_design_pages_clean_copy_and_demo_hiding() -> None:
     assert "Classifier runs locally only." in index_text
     assert 'id="stageListWrap"' in index_text
     assert "<details class=\"tech-details\">" in index_text
+    assert ".qc-image img" in css_text
 
