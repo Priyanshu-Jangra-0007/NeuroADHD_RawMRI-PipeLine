@@ -1102,14 +1102,30 @@ async function refreshSelectedCohort() {
       cohort.status === "PARTIAL_FAILURE" ||
       cohort.status === "TERMINATED";
 
-    const pct = total ? Math.round((done / total) * 100) : 0;
+    let currentStageNum = null;
+    if (logData?.available && logData.text) {
+      const stageMatches = Array.from(String(logData.text).matchAll(/\[Stage\s+(\d+)\/23\]/g));
+      if (stageMatches.length) {
+        const parsed = Number(stageMatches[stageMatches.length - 1][1]);
+        if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 23) {
+          currentStageNum = parsed;
+        }
+      }
+    }
+
+    let pct = total ? Math.round((done / total) * 100) : 0;
+    if (!terminal && total > 0 && currentStageNum !== null && done + failed < total) {
+      const stageFraction = Math.min(22, currentStageNum) / 23;
+      pct = Math.min(99, Math.round(((done + failed + stageFraction) / total) * 100));
+    }
     const procLabel = procData?.status ? ` · proc=${procData.status}` : "";
+    const stageLabel = currentStageNum !== null ? ` · Stage ${currentStageNum}/23` : "";
 
     if ($("runnerStepper")) $("runnerStepper").classList.remove("is-hidden");
     if ($("stepStageName")) {
       $("stepStageName").textContent = terminal
         ? `Cohort ${cohort.status} (${done}/${total} subjects${procLabel})`
-        : `Executing cohort (${done}/${total} subjects completed${procLabel})`;
+        : `Executing cohort (${done}/${total} subjects completed${stageLabel}${procLabel})`;
     }
     if ($("stepPct")) $("stepPct").textContent = `${pct}%`;
     if ($("stepProgressBar")) $("stepProgressBar").value = pct;
