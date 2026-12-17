@@ -45,8 +45,22 @@
         aria-pressed="false"
         title="Toggle light or dark appearance"
       >
-        <span class="theme-toggle-icon" id="themeToggleIcon" aria-hidden="true"></span>
-        <span class="theme-toggle-label" id="themeToggleLabel">Dark</span>
+        <span class="theme-switch-track" aria-hidden="true">
+          <span class="theme-switch-sun">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="4.5" stroke="currentColor" stroke-width="1.8"/>
+              <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+          </span>
+          <span class="theme-switch-moon">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M14.5 3.5a8.5 8.5 0 1 0 6 14.5 7 7 0 0 1-6-14.5z"/>
+              <path d="M19 4l.6 1.4L21 6l-1.4.6L19 8l-.6-1.4L17 6l1.4-.6L19 4zm2.2 4.8l.4.9.9.4-.9.4-.4.9-.4-.9-.9-.4.9-.4.4-.9z"/>
+            </svg>
+          </span>
+          <span class="theme-switch-thumb"></span>
+        </span>
+        <span class="sr-only" id="themeToggleLabel">Dark</span>
       </button>
     </div>
   </div>
@@ -182,6 +196,13 @@
         <div class="progress-bar-wrap">
           <progress id="stepProgressBar" class="progress-bar-native" max="100" value="0"></progress>
         </div>
+        <div class="progress-meta">
+          <strong id="stepSubStageName">Stage 0/23</strong>
+          <span id="stepSubStagePct" class="pct-mono">0%</span>
+        </div>
+        <div class="progress-bar-wrap">
+          <progress id="stepSubStageBar" class="progress-bar-native" max="100" value="0"></progress>
+        </div>
         <div class="log-box" id="stepLogBox">No active run selected.</div>
       </div>
     </section>
@@ -308,7 +329,7 @@
           <label class="file-picker">Choose scan files
             <input id="scanFilesInput" type="file" multiple accept=".zip,.nii,.gz,.dcm,.ima,.json,.tsv,.bval,.bvec,.txt,.csv">
           </label>
-          <button class="secondary-button" id="uploadFilesButton" type="button">Upload &amp; inspect</button>
+          <button class="primary-button" id="uploadFilesButton" type="button">Upload &amp; inspect</button>
         </article>
 
         <article class="intake-option">
@@ -317,7 +338,7 @@
           <label class="file-picker">Choose report files
             <input id="reportFilesInput" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
           </label>
-          <button class="secondary-button" id="uploadReportsButton" type="button">Upload &amp; extract</button>
+          <button class="primary-button" id="uploadReportsButton" type="button">Upload &amp; extract</button>
         </article>
       </div>
 

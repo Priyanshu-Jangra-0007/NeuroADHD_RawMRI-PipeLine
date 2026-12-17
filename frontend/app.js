@@ -18,6 +18,7 @@ const state = {
   lastTimeseriesEmptyMsg: "No ROI time series loaded",
   lastFdSeries: null,
   showAllRuns: false,
+  activePollTimer: null,
   initialized: false,
 };
 
@@ -131,8 +132,68 @@ function applyTheme(theme, persist = false) {
   return normalized;
 }
 
+let themeTransitionTimer = null;
+
 function toggleTheme() {
-  return applyTheme(getCurrentTheme() === "dark" ? "light" : "dark", true);
+  const next = getCurrentTheme() === "dark" ? "light" : "dark";
+  const reducedMotion =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const toggleBtn = $("themeToggle");
+
+  if (
+    typeof document !== "undefined" &&
+    typeof document.startViewTransition === "function" &&
+    typeof window !== "undefined" &&
+    !reducedMotion &&
+    toggleBtn &&
+    typeof toggleBtn.getBoundingClientRect === "function"
+  ) {
+    const rect = toggleBtn.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const endRadius = Math.hypot(
+      Math.max(x, (window.innerWidth || 0) - x),
+      Math.max(y, (window.innerHeight || 0) - y)
+    );
+    const transition = document.startViewTransition(() => {
+      applyTheme(next, true);
+    });
+    if (transition?.ready && typeof document.documentElement?.animate === "function") {
+      transition.ready
+        .then(() => {
+          document.documentElement.animate(
+            {
+              clipPath: [
+                `circle(0px at ${x}px ${y}px)`,
+                `circle(${endRadius}px at ${x}px ${y}px)`,
+              ],
+            },
+            {
+              duration: 420,
+              easing: "cubic-bezier(0.25, 1, 0.5, 1)",
+              pseudoElement: "::view-transition-new(root)",
+            }
+          );
+        })
+        .catch(() => {});
+    }
+    return next;
+  }
+
+  if (typeof document !== "undefined" && document.documentElement?.classList) {
+    document.documentElement.classList.add("theme-transitioning");
+    if (themeTransitionTimer) clearTimeout(themeTransitionTimer);
+    if (typeof setTimeout === "function") {
+      themeTransitionTimer = setTimeout(() => {
+        document.documentElement?.classList?.remove("theme-transitioning");
+        themeTransitionTimer = null;
+      }, 320);
+      if (typeof themeTransitionTimer.unref === "function") themeTransitionTimer.unref();
+    }
+  }
+  return applyTheme(next, true);
 }
 
 const $ = (id) => (typeof document !== "undefined" ? document.getElementById(id) : null);
@@ -1102,7 +1163,26 @@ async function refreshSelectedCohort() {
       cohort.status === "PARTIAL_FAILURE" ||
       cohort.status === "TERMINATED";
 
-    const pct = total ? Math.round((done / total) * 100) : 0;
+    let currentStageNum = null;
+    let currentStageTitle = "";
+    if (logData?.available && logData.text) {
+      const stageMatches = Array.from(String(logData.text).matchAll(/\[Stage\s+(\d+)\/23\]\s*([^\n]*)/g));
+      if (stageMatches.length) {
+        const last = stageMatches[stageMatches.length - 1];
+        const parsed = Number(last[1]);
+        if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 23) {
+          currentStageNum = parsed;
+          currentStageTitle = String(last[2] || "").replace(/\.{3}$/, "").trim();
+        }
+      }
+    }
+
+    const cohortPct = total ? Math.round((done / total) * 100) : 0;
+    const stagePct = terminal && done === total
+      ? 100
+      : currentStageNum !== null
+        ? Math.round((currentStageNum / 23) * 100)
+        : 0;
     const procLabel = procData?.status ? ` · proc=${procData.status}` : "";
 
     if ($("runnerStepper")) $("runnerStepper").classList.remove("is-hidden");
@@ -1111,8 +1191,31 @@ async function refreshSelectedCohort() {
         ? `Cohort ${cohort.status} (${done}/${total} subjects${procLabel})`
         : `Executing cohort (${done}/${total} subjects completed${procLabel})`;
     }
-    if ($("stepPct")) $("stepPct").textContent = `${pct}%`;
-    if ($("stepProgressBar")) $("stepProgressBar").value = pct;
+    if ($("stepPct")) $("stepPct").textContent = `${cohortPct}%`;
+    if ($("stepProgressBar")) $("stepProgressBar").value = cohortPct;
+
+    if ($("stepSubStageName")) {
+      $("stepSubStageName").textContent = terminal && done === total
+        ? "Stage 23/23 · Completed"
+        : currentStageNum !== null
+          ? `Stage ${currentStageNum}/23${currentStageTitle ? ` · ${currentStageTitle}` : ""}`
+          : "Stage 0/23 · Starting";
+    }
+    if ($("stepSubStagePct")) $("stepSubStagePct").textContent = `${stagePct}%`;
+    if ($("stepSubStageBar")) $("stepSubStageBar").value = stagePct;
+
+    if (state.activePollTimer) {
+      clearTimeout(state.activePollTimer);
+      state.activePollTimer = null;
+    }
+    if (!terminal && typeof setTimeout === "function" && !state.health?.demo_mode) {
+      state.activePollTimer = setTimeout(() => {
+        refreshSelectedCohort();
+      }, 1000);
+      if (state.activePollTimer && typeof state.activePollTimer.unref === "function") {
+        state.activePollTimer.unref();
+      }
+    }
     if ($("stepLogBox")) {
       if (logData?.available && logData.text) {
         const lines = String(logData.text).trim().split("\n");
