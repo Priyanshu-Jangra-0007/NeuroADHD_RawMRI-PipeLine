@@ -803,10 +803,9 @@ button:disabled,.run-btn:disabled{
 .file-picker input[type="file"]{
   width:100%;
   max-width:100%;
-  padding:.35rem .45rem;
-  border-radius:var(--radius-sm);
-  border:1px solid var(--border);
-  background:var(--surface-elev);
+  padding:0;
+  border:0;
+  background:transparent;
   color:var(--text-muted);
   font-size:.8125rem;
 }
