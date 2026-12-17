@@ -61,7 +61,7 @@ function getChartPalette() {
       emptyBg: "#141416",
       border: "#2c2c2e",
       grid: "#2c2c2e",
-      axisText: "#8e8e93",
+      axisText: "#b8b8be",
       primaryLine: "#7da4cc",
       secondaryLine: "#86b89e",
     };
@@ -71,7 +71,7 @@ function getChartPalette() {
     emptyBg: "#f5f5f7",
     border: "#d2d2d7",
     grid: "#e5e5ea",
-    axisText: "#6e6e73",
+    axisText: "#515154",
     primaryLine: "#3b6998",
     secondaryLine: "#246a47",
   };
@@ -225,6 +225,9 @@ function switchView(tabName) {
     }
   }
   activeTabName = tabName;
+  if (tabName === "results" && typeof redrawChartsForTheme === "function") {
+    redrawChartsForTheme();
+  }
 }
 
 function setNav(activeLink) {
@@ -243,17 +246,28 @@ function drawEmptyCanvas(canvas, message) {
   if (!canvas || typeof canvas.getContext !== "function") return;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
+  const dpr = (typeof window !== "undefined" && window.devicePixelRatio) || 1;
+  const dataset = canvas.dataset || {};
+  if (!dataset.baseWidth) dataset.baseWidth = String(Number(canvas.getAttribute?.("width")) || canvas.width || 400);
+  if (!dataset.baseHeight) dataset.baseHeight = String(Number(canvas.getAttribute?.("height")) || canvas.height || 160);
+  const width = canvas.clientWidth || Number(dataset.baseWidth);
+  const height = canvas.clientHeight || Number(dataset.baseHeight);
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
+  if (typeof ctx.setTransform === "function") {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  } else if (typeof ctx.scale === "function") {
+    ctx.scale(dpr, dpr);
+  }
   const palette = getChartPalette();
-  const width = canvas.width || 400;
-  const height = canvas.height || 160;
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = palette.emptyBg;
   ctx.fillRect(0, 0, width, height);
   ctx.strokeStyle = palette.border;
   ctx.lineWidth = 1;
-  ctx.strokeRect(1, 1, Math.max(0, width - 2), Math.max(0, height - 2));
+  ctx.strokeRect(0.5, 0.5, Math.max(0, width - 1), Math.max(0, height - 1));
   ctx.fillStyle = palette.axisText;
-  ctx.font = "12px sans-serif";
+  ctx.font = '500 13px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(message, width / 2, height / 2);
