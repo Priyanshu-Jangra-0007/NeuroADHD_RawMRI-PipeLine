@@ -769,7 +769,12 @@ button:disabled,.run-btn:disabled{
   padding:1rem;
   display:grid;
   grid-template-columns:repeat(4,minmax(0,1fr));
-  gap:.75rem;
+  gap:1rem;
+}
+.participant-fields label{
+  display:flex;
+  flex-direction:column;
+  gap:.35rem;
 }
 .participant-fields legend{
   padding:0 .4rem;
