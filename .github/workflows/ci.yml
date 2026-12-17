@@ -82,10 +82,11 @@ jobs:
       uses: actions/checkout@v4
       with:
         repository: Priyanshu-Jangra-0007/NEUROADHD
+        token: ${{ secrets.MODEL_REPO_TOKEN }}
         # Pinned to an exact commit so the model under test cannot change silently.
         # Bump deliberately after reviewing the model repo; the artifact SHA-256 pins in
         # src/integration/model_verifier.py provide a second check.
-        ref: 220f2e3886de755a855aaf0aaddff2bee1f84ae2
+        ref: f1993f08856225b1b2c5b65d0ac30ee4feb81643
         path: model_repo
         persist-credentials: false
 
