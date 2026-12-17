@@ -781,25 +781,50 @@ button:disabled,.run-btn:disabled{
 }
 
 .intake-option{
-  padding:1rem;
+  padding:1.25rem;
   border-radius:var(--radius-sm);
   background:var(--surface-subtle);
   border:1px solid var(--border);
   display:flex;
   flex-direction:column;
-  gap:.65rem;
+  gap:.75rem;
 }
-.intake-option h4{margin:0;font-size:1rem;font-weight:600}
-.intake-option p{margin:0;font-size:.875rem;color:var(--text-muted);flex:1}
+.intake-option h4{margin:0;font-size:1rem;font-weight:600;letter-spacing:-0.01em}
+.intake-option p{margin:0;font-size:.875rem;line-height:1.45;color:var(--text-muted);flex:1}
 
 .file-picker{
   display:flex;
   flex-direction:column;
-  gap:.35rem;
+  gap:.45rem;
   font-size:.8125rem;
+  font-weight:500;
   color:var(--text-soft);
 }
-.file-picker input[type="file"]{font-size:.8125rem;max-width:100%}
+.file-picker input[type="file"]{
+  width:100%;
+  max-width:100%;
+  padding:.4rem;
+  border-radius:var(--radius-sm);
+  border:1px solid var(--border);
+  background:var(--surface);
+  color:var(--text-muted);
+  font-size:.8125rem;
+}
+.file-picker input[type="file"]::file-selector-button{
+  appearance:none;
+  border:1px solid var(--border-strong);
+  background:var(--surface-elev);
+  color:var(--text);
+  border-radius:var(--radius-pill);
+  padding:.35rem .75rem;
+  margin-right:.65rem;
+  font:500 .8125rem/1.2 var(--font-sans);
+  cursor:pointer;
+}
+.intake-option .primary-button,.intake-option .secondary-button{
+  width:100%;
+  margin-top:.15rem;
+}
 
 .existing-sessions-bar{
   display:flex;
