@@ -205,7 +205,13 @@ let activeTabName = "overview";
 
 function readSessionValue(key) {
   try {
-    return typeof window !== "undefined" ? window.sessionStorage?.getItem(key) || null : null;
+    const val = typeof window !== "undefined" ? window.sessionStorage?.getItem(key) : null;
+    if (val) return val;
+  } catch {
+    // Ignore blocked storage
+  }
+  try {
+    return typeof window !== "undefined" ? window.localStorage?.getItem(key) || null : null;
   } catch {
     return null;
   }
@@ -219,6 +225,42 @@ function writeSessionValue(key, value) {
     }
   } catch {
     // Ignore blocked storage
+  }
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      if (value == null || value === "") window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, String(value));
+    }
+  } catch {
+    // Ignore blocked storage
+  }
+}
+
+function getInitialRunId() {
+  try {
+    if (typeof window !== "undefined" && window.location?.search) {
+      const fromUrl = new URLSearchParams(window.location.search).get("run");
+      if (fromUrl) return fromUrl;
+    }
+  } catch {
+    // Ignore restricted location access
+  }
+  return readSessionValue(RUN_STORAGE_KEY);
+}
+
+function syncUrlState(tabName = activeTabName, runId = state.selectedRunId) {
+  try {
+    if (typeof window === "undefined" || !window.history?.replaceState) return;
+    const basePath = window.location?.pathname || "/";
+    const params = new URLSearchParams(window.location?.search || "");
+    if (runId) params.set("run", runId);
+    else params.delete("run");
+    const qs = params.toString();
+    const hash = TAB_ORDER.includes(tabName) ? `#${tabName}` : (window.location?.hash || "");
+    const nextUrl = `${basePath}${qs ? `?${qs}` : ""}${hash}`;
+    window.history.replaceState(null, "", nextUrl);
+  } catch {
+    // Ignore restricted history
   }
 }
 
@@ -240,18 +282,8 @@ function getInitialTab() {
 
 function persistTab(tabName) {
   if (!TAB_ORDER.includes(tabName)) return;
-  try {
-    window.sessionStorage?.setItem(TAB_STORAGE_KEY, tabName);
-  } catch {
-    // Ignore blocked storage
-  }
-  try {
-    if (typeof window !== "undefined" && window.location?.hash !== `#${tabName}`) {
-      window.history?.replaceState?.(null, "", `#${tabName}`);
-    }
-  } catch {
-    // Ignore restricted history
-  }
+  writeSessionValue(TAB_STORAGE_KEY, tabName);
+  syncUrlState(tabName, state.selectedRunId);
 }
 
 function readSavedScrollY() {
@@ -1135,6 +1167,7 @@ async function selectCohort(cohortId) {
   state.lastDetailRun = null;
   writeSessionValue(RUN_STORAGE_KEY, cohortId);
   writeSessionValue(SUBJECT_STORAGE_KEY, "");
+  syncUrlState("results", cohortId);
   renderRuns();
   clearSubjectView();
   switchView("results", true);
@@ -1146,10 +1179,12 @@ async function refreshRuns() {
     const data = await api("/api/runs");
     state.runs = data.runs || [];
     if (!state.selectedRunId) {
-      const savedRun = readSessionValue(RUN_STORAGE_KEY);
+      const savedRun = getInitialRunId();
       if (savedRun && state.runs.some((r) => r.cohort_id === savedRun)) {
         state.selectedRunId = savedRun;
         state.selectedSubjectId = readSessionValue(SUBJECT_STORAGE_KEY);
+        writeSessionValue(RUN_STORAGE_KEY, savedRun);
+        syncUrlState(activeTabName, savedRun);
       }
     }
     renderRuns();
