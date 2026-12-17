@@ -499,4 +499,5 @@ def test_apple_design_pages_clean_copy_and_demo_hiding() -> None:
     assert "state.runs.slice(0, 4)" in app_text
     assert "neuroadhd_active_tab" in app_text
     assert "neuroadhd_scroll_y" in app_text
+    assert "neuroadhd_selected_run_id" in app_text
 

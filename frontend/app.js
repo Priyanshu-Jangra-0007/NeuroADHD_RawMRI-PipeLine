@@ -199,7 +199,28 @@ function statusClass(status) {
 const TAB_ORDER = ["overview", "results", "governance"];
 const TAB_STORAGE_KEY = "neuroadhd_active_tab";
 const SCROLL_STORAGE_KEY = "neuroadhd_scroll_y";
+const RUN_STORAGE_KEY = "neuroadhd_selected_run_id";
+const SUBJECT_STORAGE_KEY = "neuroadhd_selected_subject_id";
 let activeTabName = "overview";
+
+function readSessionValue(key) {
+  try {
+    return typeof window !== "undefined" ? window.sessionStorage?.getItem(key) || null : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionValue(key, value) {
+  try {
+    if (typeof window !== "undefined" && window.sessionStorage) {
+      if (value == null || value === "") window.sessionStorage.removeItem(key);
+      else window.sessionStorage.setItem(key, String(value));
+    }
+  } catch {
+    // Ignore blocked storage
+  }
+}
 
 function getInitialTab() {
   try {
@@ -899,6 +920,7 @@ async function loadSubject(subjectId) {
   if (!state.selectedRunId || !subjectId || state.loadingSubject) return;
   state.loadingSubject = true;
   state.selectedSubjectId = subjectId;
+  writeSessionValue(SUBJECT_STORAGE_KEY, subjectId);
   try {
     const root = `/api/runs/${encodeURIComponent(state.selectedRunId)}/subjects/${encodeURIComponent(subjectId)}`;
     const detail = await api(root);
@@ -1111,16 +1133,25 @@ async function selectCohort(cohortId) {
   state.selectedRunId = cohortId;
   state.selectedSubjectId = null;
   state.lastDetailRun = null;
+  writeSessionValue(RUN_STORAGE_KEY, cohortId);
+  writeSessionValue(SUBJECT_STORAGE_KEY, "");
   renderRuns();
   clearSubjectView();
+  switchView("results", true);
   await refreshSelectedCohort();
-  $("qc")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
 }
 
 async function refreshRuns() {
   try {
     const data = await api("/api/runs");
     state.runs = data.runs || [];
+    if (!state.selectedRunId) {
+      const savedRun = readSessionValue(RUN_STORAGE_KEY);
+      if (savedRun && state.runs.some((r) => r.cohort_id === savedRun)) {
+        state.selectedRunId = savedRun;
+        state.selectedSubjectId = readSessionValue(SUBJECT_STORAGE_KEY);
+      }
+    }
     renderRuns();
     updateStats();
     if (state.selectedRunId) {
