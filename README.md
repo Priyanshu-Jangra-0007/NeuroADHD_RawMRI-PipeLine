@@ -313,3 +313,11 @@ Detailed documentation is available in the `docs/` folder:
   - Cataloged historical C-PAC preprocessing parameters with strict status classifications (`VERIFIED`, `PROVISIONAL`, `NOT VERIFIED`).
   - Generated full architectural documentation suite and configuration schemas.
   - Completed hardware audit and established single-scan memory constraints for 8 GB RAM.
+
+---
+
+## License
+
+Copyright © 2026 Priyanshu Jangra. All rights reserved.
+No permission is granted to use, copy, modify or distribute this code
+without written permission from the author.
