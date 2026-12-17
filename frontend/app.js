@@ -197,14 +197,68 @@ function statusClass(status) {
 }
 
 const TAB_ORDER = ["overview", "results", "governance"];
+const TAB_STORAGE_KEY = "neuroadhd_active_tab";
+const SCROLL_STORAGE_KEY = "neuroadhd_scroll_y";
 let activeTabName = "overview";
 
-function switchView(tabName) {
+function getInitialTab() {
+  try {
+    const hashTab = typeof window !== "undefined" ? String(window.location?.hash || "").replace(/^#/, "") : "";
+    if (TAB_ORDER.includes(hashTab)) return hashTab;
+  } catch {
+    // Ignore restricted location access
+  }
+  try {
+    const stored = typeof window !== "undefined" ? window.sessionStorage?.getItem(TAB_STORAGE_KEY) : null;
+    if (TAB_ORDER.includes(stored)) return stored;
+  } catch {
+    // Ignore blocked storage
+  }
+  return "overview";
+}
+
+function persistTab(tabName) {
+  if (!TAB_ORDER.includes(tabName)) return;
+  try {
+    window.sessionStorage?.setItem(TAB_STORAGE_KEY, tabName);
+  } catch {
+    // Ignore blocked storage
+  }
+  try {
+    if (typeof window !== "undefined" && window.location?.hash !== `#${tabName}`) {
+      window.history?.replaceState?.(null, "", `#${tabName}`);
+    }
+  } catch {
+    // Ignore restricted history
+  }
+}
+
+function readSavedScrollY() {
+  try {
+    const raw = typeof window !== "undefined" ? window.sessionStorage?.getItem(SCROLL_STORAGE_KEY) : null;
+    const val = Number(raw);
+    return Number.isFinite(val) && val > 0 ? val : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveScrollPosition() {
+  try {
+    if (typeof window !== "undefined" && window.sessionStorage) {
+      window.sessionStorage.setItem(SCROLL_STORAGE_KEY, String(Math.round(window.scrollY || 0)));
+    }
+  } catch {
+    // Ignore blocked storage
+  }
+}
+
+function switchView(tabName, animate = true) {
   if (typeof document === "undefined") return;
   const prevIdx = TAB_ORDER.indexOf(activeTabName);
   const nextIdx = TAB_ORDER.indexOf(tabName);
   const directionClass =
-    prevIdx !== -1 && nextIdx !== -1 && prevIdx !== nextIdx
+    animate && prevIdx !== -1 && nextIdx !== -1 && prevIdx !== nextIdx
       ? (nextIdx > prevIdx ? "tab-enter-forward" : "tab-enter-back")
       : "";
 
@@ -225,6 +279,13 @@ function switchView(tabName) {
     }
   }
   activeTabName = tabName;
+  if (animate) {
+    persistTab(tabName);
+    if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
+      window.scrollTo(0, 0);
+      saveScrollPosition();
+    }
+  }
   if (tabName === "results" && typeof redrawChartsForTheme === "function") {
     redrawChartsForTheme();
   }
@@ -1934,10 +1995,23 @@ function bindEvents() {
   });
   $("closeRunLog")?.addEventListener("click", () => $("runLogPanel")?.classList.add("hidden"));
   $("themeToggle")?.addEventListener("click", () => toggleTheme());
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("scroll", saveScrollPosition, { passive: true });
+    window.addEventListener("pagehide", saveScrollPosition);
+    window.addEventListener("hashchange", () => {
+      const hashTab = String(window.location?.hash || "").replace(/^#/, "");
+      if (TAB_ORDER.includes(hashTab) && hashTab !== activeTabName) {
+        switchView(hashTab, true);
+      }
+    });
+  }
 }
 
 async function init() {
+  const savedScrollY = readSavedScrollY();
+  const initialTab = getInitialTab();
   applyTheme(getCurrentTheme(), false);
+  switchView(initialTab, false);
   populateRoiSelector();
   clearSubjectView();
 
@@ -1963,6 +2037,11 @@ async function init() {
     }
   } catch (error) {
     setOfflineState(error?.message || "Backend not connected");
+  }
+  if (savedScrollY > 0 && typeof window !== "undefined" && typeof window.scrollTo === "function") {
+    const restore = () => window.scrollTo(0, savedScrollY);
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(restore);
+    else restore();
   }
 }
 
