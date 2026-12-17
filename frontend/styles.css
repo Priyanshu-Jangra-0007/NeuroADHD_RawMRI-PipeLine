@@ -138,12 +138,24 @@ body.is-demo .demo-only{display:block}
   gap:.65rem;
 }
 
+.brand-logo-light{
+  display:block;
+  width:36px;
+  height:36px;
+  object-fit:contain;
+  flex-shrink:0;
+}
+
 .brand-logo-dark{
   display:none;
   width:36px;
   height:36px;
   object-fit:contain;
   flex-shrink:0;
+}
+
+:root[data-theme="dark"] .brand-logo-light{
+  display:none;
 }
 
 :root[data-theme="dark"] .brand-logo-dark{
